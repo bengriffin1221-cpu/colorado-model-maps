@@ -1,0 +1,78 @@
+name: Update forecast maps
+
+# ECMWF and GFS finish their 00z and 12z runs out to 240 hours about 7.5 hours later (around 12:35 AM and
+# 12:35 PM Mountain time). Checking every hour picks each run up within the hour; a check that finds the live
+# page already current ends in seconds without downloading anything.
+on:
+  schedule:
+    - cron: "40 * * * *"
+  workflow_dispatch:     # the "Run workflow" button
+  push:
+    branches: [main]     # a code change publishes the page right away
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write    # only for the keep-alive commit at the end
+      pages: write
+    outputs:
+      updated: ${{ steps.fetch.outputs.updated }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      - id: fetch
+        name: Fetch the newest run
+        env:
+          LIVE: ${{ steps.pages.outputs.base_url }}/data/manifest.json
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            python fetch.py --have "$LIVE"    # skip if the live page already has the newest run
+          else
+            python fetch.py --force
+          fi
+
+      - if: steps.fetch.outputs.updated == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+
+      - name: Keep the schedule running
+        # GitHub turns off scheduled workflows in a public repository after 60 days without a commit.
+        if: github.event_name == 'schedule'
+        run: |
+          days=$(( ($(date +%s) - $(git log -1 --format=%ct)) / 86400 ))
+          if [ "$days" -ge 45 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Keep the hourly forecast update running"
+            git push
+          fi
+
+  deploy:
+    needs: fetch
+    if: needs.fetch.outputs.updated == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

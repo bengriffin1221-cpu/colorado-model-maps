@@ -1,0 +1,5 @@
+# What fetch.py needs (all the scheduled update installs). build_geo.py, run only to change the map's
+# lines or towns, also needs geopandas and shapely>=2.1.
+numpy
+requests
+eccodes  # the pip wheel bundles the ecCodes library

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colorado forecast maps</title>
+<meta name="description" content="ECMWF and GFS forecasts for Colorado side by side: precipitation, snowfall and temperature every 6 hours for 10 days.">
+<link rel="preload" href="fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/ibm-plex-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="mast"><div class="wrap"><a class="brand" href="./">Colorado forecast maps</a><span class="mast-note">ECMWF · GFS</span></div></header>
+
+<main class="wrap">
+  <h1>Forecast maps</h1>
+  <p class="lede" id="lede">Loading the newest model runs…</p>
+
+  <div class="controls">
+    <div class="switch" role="group" aria-label="Map" id="product">
+      <button type="button" data-v="precip"><span class="long">Precipitation</span><span class="short">Precip</span></button>
+      <button type="button" data-v="precip6"><span class="long">6-hour precipitation</span><span class="short">6-hour</span></button>
+      <button type="button" data-v="snow">Snowfall</button>
+      <button type="button" data-v="temp"><span class="long">Temperature</span><span class="short">Temp</span></button>
+    </div>
+    <div class="switch" role="group" aria-label="Model" id="model">
+      <button type="button" data-v="ecmwf">ECMWF</button>
+      <button type="button" data-v="gfs">GFS</button>
+      <button type="button" data-v="both">Both</button>
+    </div>
+    <div class="zoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="home" class="home">Whole map</button></div>
+  </div>
+
+  <div class="timebar">
+    <button type="button" id="play" aria-label="Play" aria-pressed="false"><span aria-hidden="true">▶</span></button>
+    <input type="range" id="hour" min="0" max="40" step="1" value="40" aria-label="Forecast time">
+    <output id="when" for="hour"></output>
+  </div>
+
+  <div class="maps" id="maps">
+    <figure class="map" data-model="ecmwf">
+      <figcaption class="map-head"><span class="map-name">ECMWF</span><span class="tag" hidden>estimate</span><span class="map-cap"></span></figcaption>
+      <div class="frame">
+        <canvas class="field" aria-hidden="true"></canvas>
+        <canvas class="ink" role="img"></canvas>
+      </div>
+    </figure>
+    <figure class="map" data-model="gfs">
+      <figcaption class="map-head"><span class="map-name">GFS</span><span class="tag" hidden>estimate</span><span class="map-cap"></span></figcaption>
+      <div class="frame">
+        <canvas class="field" aria-hidden="true"></canvas>
+        <canvas class="ink" role="img"></canvas>
+      </div>
+    </figure>
+    <div class="card" id="card" hidden></div>
+  </div>
+
+  <div class="legend" id="legend"></div>
+
+  <details class="towns" id="towns">
+    <summary>Values at towns</summary>
+    <div class="table-scroll"><table><thead><tr><th>Town</th><th>ECMWF</th><th>GFS</th></tr></thead><tbody></tbody></table></div>
+  </details>
+
+  <section class="how">
+    <h2>How this works</h2>
+    <p>Both maps come from the same run of each model: the newest 00z or 12z run that both have finished, every 6 hours out to 10 days. Times are Mountain Time.</p>
+    <p>The models' grids are 0.25° (about 25 km) apart, so single peaks and valleys are smoothed over; the map blends between grid points.</p>
+    <p>Snowfall is figured at 10 inches of snow per inch of water. ECMWF's is the model's own snowfall. GFS doesn't put out snowfall in these files, so its map is an estimate: each 6-hour precipitation total times the share of those hours GFS called the precipitation type snow.</p>
+    <p>Hover or tap for values. ⌘- or Ctrl-scroll, pinch or double-click to zoom; drag to move.</p>
+  </section>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <p>ECMWF IFS forecast data, accessed from <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data">ECMWF’s open data portal</a>, © European Centre for Medium-Range Weather Forecasts (ECMWF), <span id="year">2026</span>. Licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Cropped to the area around Colorado, converted to inches and °F, with snowfall at 10:1.</p>
+  <p>GFS forecast data from NOAA’s National Centers for Environmental Prediction, via the <a href="https://registry.opendata.aws/noaa-gfs-bdp-pds/">NOAA Open Data Dissemination program</a>. County and town lines from the U.S. Census Bureau; state lines from Natural Earth.</p>
+  <p id="updated"></p>
+</div></footer>
+
+<script src="palette.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

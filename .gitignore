@@ -1,0 +1,6 @@
+# forecast data: fetched fresh by the hourly workflow, never committed
+web/data/*.bin
+web/data/manifest.json
+*.tmp
+__pycache__/
+.DS_Store
