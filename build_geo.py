@@ -88,8 +88,16 @@ def main() -> None:
     pts = gpd.GeoDataFrame(geometry=gpd.points_from_xy([x for _ in LATS for x in LONS],
                                                       [y for y in LATS for _ in LONS]), crs="EPSG:4326")
     hit = gpd.sjoin(pts, counties[["county", "geometry"]], how="left", predicate="within")
-    hit = hit[~hit.index.duplicated()]
-    grid_county = [c if isinstance(c, str) else "" for c in hit.sort_index().county]
+    hit = hit[~hit.index.duplicated()].sort_index()
+    # grid points that sit right on the state line (41° N, 37° N, 102.05° W...) fall in no county: take the nearest
+    # county within about 5 km
+    edge = hit.county.isna()
+    if edge.any():
+        near = gpd.sjoin_nearest(pts[edge].to_crs("EPSG:5070"), counties[["county", "geometry"]].to_crs("EPSG:5070"),
+                                 how="left", max_distance=5000)
+        near = near[~near.index.duplicated()]
+        hit.loc[near.index, "county"] = near.county
+    grid_county = [c if isinstance(c, str) else "" for c in hit.county]
 
     out = {
         "gridCounty": grid_county,

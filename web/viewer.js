@@ -1,6 +1,7 @@
-/* Colorado forecast maps. Reads data/manifest.json, each model's .bin and data/geo.json, then draws every map in
-   the browser: the model grid, blended between grid points, onto one canvas; county lines, towns and a veil over
-   the neighboring states onto a second canvas above it. Both maps share one view, one time and one hover point.
+/* Colorado forecast maps. Reads data/manifest.json and data/geo.json, then both models' files for whichever map is
+   picked (each field is its own file, fetched the first time a map needs it), and draws every map in the browser:
+   the model grid, blended between grid points, onto one canvas; county lines, towns and a veil over the
+   neighboring states onto a second canvas above it. Both maps share one view, one time and one hover point.
    Animation runs on setTimeout, not requestAnimationFrame (some embedded browser panes throttle frames). */
 (() => {
   "use strict";
@@ -23,27 +24,57 @@
   for (let t = -30; t <= 95; t += 5) tempBreaks.push(t);
 
   // breaks are each color's lower edge. With floor, values under the first break are left clear.
+  // caption: "max" = most in Colorado, "range" = lowest to highest, "mean" = Colorado's average.
   const PRODUCTS = {
-    precip: { name: "Total precipitation", field: "precip", kind: "total", unit: "in", digits: 2, floor: true,
-      breaks: [0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8], colors: PAL.precip,
-      lut: [0, 12, 0.001], title: "Inches of precipitation" },
-    precip6: { name: "6-hour precipitation", field: "precip", kind: "window", unit: "in", digits: 2, floor: true,
-      breaks: [0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2], colors: PAL.precip,
-      lut: [0, 4, 0.001], title: "Inches of precipitation in 6 hours" },
-    snow: { name: "Total snowfall", field: "snow", kind: "total", unit: "in", digits: 1, floor: true,
-      breaks: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24, 36, 48], colors: PAL.snow,
-      lut: [0, 80, 0.01], title: "Inches of snow, at 10 inches of snow per inch of water" },
-    temp: { name: "Temperature", field: "temp", kind: "now", unit: "°F", digits: 0, floor: false,
-      breaks: tempBreaks, colors: [...PAL.cold].reverse().concat([PAL.neutral], PAL.warm),
-      lut: [-60, 130, 0.1], title: "Degrees Fahrenheit, 2 m above ground" },
+    precip: { name: "Total precipitation", fields: ["precip"], kind: "total", unit: "in", digits: 2, floor: true,
+      breaks: [0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8], colors: PAL.precip, lut: [0, 12, 0.001],
+      title: "Inches of precipitation", caption: "max", none: "none in Colorado" },
+    precip6: { name: "6-hour precipitation", fields: ["precip"], kind: "window", unit: "in", digits: 2, floor: true,
+      breaks: [0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2], colors: PAL.precip, lut: [0, 4, 0.001],
+      title: "Inches of precipitation in 6 hours", caption: "max", none: "none in Colorado" },
+    snow: { name: "Total snowfall", fields: ["snow"], kind: "total", unit: "in", digits: 1, floor: true,
+      breaks: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24, 36, 48], colors: PAL.snow, lut: [0, 80, 0.01],
+      title: "Inches of snow, at 10 inches of snow per inch of water", caption: "max", none: "no snow in Colorado",
+      note: "GFS snowfall is an estimate; see How this works." },
+    depth: { name: "Snow depth", fields: ["depth"], kind: "now", unit: "in", digits: 1, floor: true,
+      breaks: [0.5, 1, 2, 4, 6, 8, 12, 18, 24, 36, 48, 60, 72], colors: PAL.snow, lut: [0, 200, 0.05],
+      title: "Inches of snow on the ground", caption: "max", none: "no snow on the ground in Colorado",
+      note: "Each model starts from its own estimate of the snow on the ground now; they can differ a lot in the mountains." },
+    temp: { name: "Temperature", fields: ["temp"], kind: "now", unit: "°F", digits: 0, floor: false,
+      breaks: tempBreaks, colors: [...PAL.cold].reverse().concat([PAL.neutral], PAL.warm), lut: [-60, 130, 0.1],
+      title: "Degrees Fahrenheit, 2 m above ground", caption: "range", note: "Gray is 30–35°F, around freezing." },
+    dewpt: { name: "Dew point", fields: ["dewpt"], kind: "now", unit: "°F", digits: 0, floor: false,
+      breaks: [-10, 0, 10, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65], colors: PAL.moist, lut: [-70, 100, 0.1],
+      title: "Dew point, °F, 2 m above ground", caption: "range" },
+    rh: { name: "Humidity", fields: ["temp", "dewpt"], derive: "rh", kind: "now", unit: "%", digits: 0, floor: false,
+      breaks: [10, 20, 30, 40, 60, 70, 80, 90], colors: [...PAL.dry].reverse().concat([PAL.neutral], PAL.wet),
+      lut: [0, 100, 0.1], title: "Relative humidity, %", caption: "range",
+      note: "Gray is 40–60%. Figured from temperature and dew point, over liquid water." },
+    wind: { name: "Wind", fields: ["wind"], kind: "now", unit: "mph", digits: 0, floor: true,
+      breaks: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80], colors: PAL.wind, lut: [0, 160, 0.1],
+      title: "Wind speed 10 m (33 ft) above ground, mph", caption: "max" },
+    gust: { name: "Wind gusts", fields: ["gust"], kind: "now", unit: "mph", digits: 0, floor: true,
+      breaks: [10, 15, 20, 25, 30, 35, 40, 50, 60, 70, 80, 90, 100], colors: PAL.wind, lut: [0, 200, 0.1],
+      title: "Wind gusts, mph", caption: "max" },  // its note comes from the manifest's gust windows
+    cloud: { name: "Cloud cover", fields: ["cloud"], kind: "now", unit: "%", digits: 0, floor: true,
+      breaks: [10, 20, 30, 40, 50, 60, 70, 80, 90], colors: PAL.cloud, lut: [0, 100, 0.1],
+      title: "Cloud cover, % of the sky", caption: "mean" },
+    pwat: { name: "Precipitable water", fields: ["pwat"], kind: "now", unit: "in", digits: 2, floor: false,
+      breaks: [0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.25, 1.5], colors: PAL.moist, lut: [0, 4, 0.001],
+      title: "Precipitable water, inches", caption: "range" },
+    cape: { name: "Instability", fields: ["cape"], kind: "now", unit: "J/kg", digits: 0, floor: true,
+      breaks: [100, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 3500, 4000, 5000], colors: PAL.warm,
+      lut: [0, 8000, 1], title: "Instability (CAPE), joules per kilogram", caption: "max",
+      none: "no instability in Colorado",
+      note: "Under 250 J/kg storms are unlikely to grow; over 1,000 they can turn strong." },
   };
 
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
   let M, G, GEO;                        // manifest, grid, geography
-  const DATA = {};                      // model -> Int16Array [field][step][row][col]
-  const cache = new Map();              // "model|product|k" -> Float32Array
+  const DATA = { ecmwf: {}, gfs: {} };  // model -> field -> Int16Array [step][row][col], a pending Promise, or "failed"
+  const cache = new Map();              // "model|product|k" -> Float32Array (NaN = no data) or null
   const state = { product: "precip", model: "both", k: 40 };
   const view = { cx: (HOME.west + HOME.east) / 2, cy: (HOME.south + HOME.north) / 2, k: 1, W: 0, H: 0 };
   let hover = null;                     // {lon, lat, map, x, y}
@@ -73,22 +104,59 @@
     p.lutLo = lo; p.lutInv = 1 / step; p.lutMax = n - 1;
   }
 
-  function frame(model, product, k) { // Float32Array of the product's values at frame k, or null
+  // ---- data: one file per model and field, fetched the first time a map needs it --------------------------------
+
+  function load(model, field) {
+    if (DATA[model][field]) return DATA[model][field];
+    const want = M.steps.length * G.nx * G.ny;
+    DATA[model][field] = fetch(`data/${M.models[model].files[field]}`)
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+      .then(b => {
+        const a = new Int16Array(b);
+        if (a.length !== want) throw new Error(`${a.length} values, expected ${want}`);
+        DATA[model][field] = a;
+      })
+      .catch(err => { console.warn(`${model} ${field} didn't load:`, err.message); DATA[model][field] = "failed"; });
+    return DATA[model][field];
+  }
+
+  function ensure(product) { // fetch both models' files for a map (the hover card shows both), then draw it
+    const jobs = MODELS.flatMap(m => PRODUCTS[product].fields.map(f => load(m, f))).filter(x => x instanceof Promise);
+    if (jobs.length) Promise.all(jobs).then(() => { if (state.product === product) redraw(true); });
+  }
+
+  function status(model, product) { // "ready", "loading" or "failed"
+    const have = PRODUCTS[product].fields.map(f => DATA[model][f]);
+    if (have.some(x => x === "failed")) return "failed";
+    return have.every(x => x instanceof Int16Array) ? "ready" : "loading";
+  }
+
+  function frame(model, product, k) { // Float32Array of the map's values at frame k (NaN = no data), null if the
+    const st = status(model, product);  // frame has none at all, or the status string while its files aren't ready
+    if (st !== "ready") return st;
     const key = `${model}|${product}|${k}`;
     if (cache.has(key)) return cache.get(key);
-    const p = PRODUCTS[product], n = G.nx * G.ny, ns = M.steps.length, fi = M.fields.indexOf(p.field);
-    const at = kk => DATA[model].subarray((fi * ns + kk) * n, (fi * ns + kk + 1) * n);
-    const sc = 1 / M.scale[p.field];
+    const p = PRODUCTS[product], n = G.nx * G.ny, ND = M.nodata;
+    const at = (f, kk) => DATA[model][f].subarray(kk * n, (kk + 1) * n);
+    const sc = f => 1 / M.scale[f];
     let out = null;
     if (p.kind !== "window" || k > 0) {
       out = new Float32Array(n);
-      const a = at(k);
-      if (p.kind === "window") {
-        const b = at(k - 1);
-        for (let i = 0; i < n; i++) out[i] = Math.max(0, (a[i] - b[i]) * sc);
+      if (p.derive === "rh") { // relative humidity over liquid water from temperature and dew point (Magnus)
+        const t = at("temp", k), d = at("dewpt", k), st = sc("temp"), sd = sc("dewpt");
+        for (let i = 0; i < n; i++) {
+          if (t[i] === ND || d[i] === ND) { out[i] = NaN; continue; }
+          const T = (t[i] * st - 32) * 5 / 9, D = (d[i] * sd - 32) * 5 / 9;
+          out[i] = Math.min(100, 100 * Math.exp(17.625 * D / (243.04 + D) - 17.625 * T / (243.04 + T)));
+        }
+      } else if (p.kind === "window") {
+        const f = p.fields[0], a = at(f, k), b = at(f, k - 1), s = sc(f);
+        for (let i = 0; i < n; i++) out[i] = a[i] === ND || b[i] === ND ? NaN : Math.max(0, (a[i] - b[i]) * s);
       } else {
-        for (let i = 0; i < n; i++) out[i] = a[i] * sc;
+        const f = p.fields[0], a = at(f, k), s = sc(f);
+        for (let i = 0; i < n; i++) out[i] = a[i] === ND ? NaN : a[i] * s;
       }
+      if (!out.some(v => v === v)) out = null; // nothing but no-data at this hour
     }
     if (cache.size > 400) cache.clear();
     cache.set(key, out);
@@ -98,7 +166,7 @@
   function sample(vals, lon, lat) { // bilinear, as the map draws it
     const fi = (lon - G.west) / G.res, fj = (G.north - lat) / G.res;
     const i0 = Math.floor(fi), j0 = Math.floor(fj);
-    if (!vals || i0 < 0 || j0 < 0 || i0 >= G.nx - 1 || j0 >= G.ny - 1) return NaN;
+    if (!(vals instanceof Float32Array) || i0 < 0 || j0 < 0 || i0 >= G.nx - 1 || j0 >= G.ny - 1) return NaN;
     const wx = fi - i0, wy = fj - j0, b0 = j0 * G.nx + i0, b1 = b0 + G.nx;
     const top = vals[b0] + (vals[b0 + 1] - vals[b0]) * wx, bot = vals[b1] + (vals[b1 + 1] - vals[b1]) * wx;
     return top + (bot - top) * wy;
@@ -106,8 +174,13 @@
 
   function fmt(p, v) {
     if (!isFinite(v)) return "–";
-    if (p.unit === "°F") return `${Math.round(v)}°`;
-    return `${v.toFixed(p.digits)} in`;
+    switch (p.unit) {
+      case "°F": return `${Math.round(v)}°`;
+      case "%": return `${Math.round(v)}%`;
+      case "mph": return `${Math.round(v)} mph`;
+      case "J/kg": return `${Math.round(v).toLocaleString("en-US")} J/kg`;
+      default: return `${v.toFixed(p.digits)} in`;
+    }
   }
 
   function km(lon1, lat1, lon2, lat2) {
@@ -198,7 +271,7 @@
     const p = PRODUCTS[state.product], vals = frame(m.model, state.product, state.k);
     const c = m.field, ctx = c.getContext("2d"), W = c.width, H = c.height, d = W / view.W;
     const img = ctx.createImageData(W, H), px = new Uint32Array(img.data.buffer);
-    if (vals) {
+    if (vals instanceof Float32Array) {
       const ci = new Int32Array(W), cw = new Float32Array(W), rj = new Int32Array(H), rw = new Float32Array(H);
       for (let x = 0; x < W; x++) {
         const fi = (LON((x + 0.5) / d) - G.west) / G.res, i0 = Math.floor(fi);
@@ -219,6 +292,7 @@
           const wx = cw[x];
           const a = vals[b0 + i0], b = vals[b0 + i0 + 1], cc = vals[b1 + i0], dd = vals[b1 + i0 + 1];
           const t = a + (b - a) * wx, u = cc + (dd - cc) * wx, v = t + (u - t) * wy;
+          if (v !== v) continue; // no data at a corner: leave the pixel clear (NaN | 0 would paint the first color)
           let idx = ((v - lo) * inv + 0.5) | 0;
           if (idx < 0) idx = 0; else if (idx > top) idx = top;
           px[row + x] = lut[idx];
@@ -285,8 +359,8 @@
     }
   }
 
-  function extremes(vals) { // highest and lowest grid points inside Colorado
-    let hi = -Infinity, lo = Infinity, hiAt = null, loAt = null;
+  function extremes(vals) { // highest, lowest and average grid points inside Colorado; null if none has data
+    let hi = -Infinity, lo = Infinity, hiAt = null, loAt = null, sum = 0, n = 0;
     for (let j = 0; j < G.ny; j++) {
       const lat = G.north - j * G.res;
       if (lat < CO.south || lat > CO.north) continue;
@@ -294,11 +368,13 @@
         const lon = G.west + i * G.res;
         if (lon < CO.west || lon > CO.east) continue;
         const v = vals[j * G.nx + i];
+        if (v !== v) continue;
         if (v > hi) { hi = v; hiAt = [lon, lat]; }
         if (v < lo) { lo = v; loAt = [lon, lat]; }
+        sum += v; n++;
       }
     }
-    return { hi, lo, hiAt, loAt };
+    return n ? { hi, lo, hiAt, loAt, mean: sum / n } : null;
   }
 
   function near(at) { // a grid point in words: a town within 30 km, else its county
@@ -311,11 +387,34 @@
 
   function caption(m) {
     const p = PRODUCTS[state.product], vals = frame(m.model, state.product, state.k);
-    if (!vals) return "6-hour totals start at hour 6";
+    if (vals === "loading") return "loading…";
+    if (vals === "failed") return "this map didn't load";
+    if (vals === null) return p.kind === "window" && state.k === 0 ? "6-hour totals start at hour 6" : "no data at this hour";
     const e = extremes(vals);
-    if (p.unit === "°F") return `${fmt(p, e.lo)} (${near(e.loAt)}) to ${fmt(p, e.hi)} (${near(e.hiAt)})`;
-    if (e.hi < p.breaks[0]) return p.field === "snow" ? "no snow in Colorado" : "none in Colorado";
+    if (!e) return "no data in Colorado";
+    if (p.caption === "range") return `${fmt(p, e.lo)} (${near(e.loAt)}) to ${fmt(p, e.hi)} (${near(e.hiAt)})`;
+    if (p.caption === "mean") return `Colorado average ${fmt(p, e.mean)}`;
+    if (p.none && e.hi < p.breaks[0]) return p.none;
     return `most in Colorado ${fmt(p, e.hi)} · ${near(e.hiAt)}`;
+  }
+
+  function tag(m) { // the small gold label beside a map's name
+    if (state.product === "snow" && m.model === "gfs") return "estimate";
+    if (state.product !== "gust") return "";
+    const w = (M.gustWindow && M.gustWindow[m.model] || [])[state.k] || 0;
+    if (w) return `strongest in the ${w === 1 ? "hour" : `${w} hours`} before`;
+    return m.model === "gfs" ? "at that hour" : "";
+  }
+
+  function gustNote() { // the gust windows, as the manifest gives them
+    const w = (M.gustWindow && M.gustWindow.ecmwf) || [], s = M.steps, spans = [];
+    for (let i = 0; i < w.length;) {
+      let j = i;
+      while (j + 1 < w.length && w[j + 1] === w[i]) j++;
+      if (w[i]) spans.push(`${w[i] === 1 ? "the hour" : `the ${w[i]} hours`} before (hours ${s[i]}–${s[j]})`);
+      i = j + 1;
+    }
+    return `ECMWF: the strongest gust in ${spans.join(", ")}. GFS: the gust at that hour.`;
   }
 
   let pending = 0, wantField = false;
@@ -337,7 +436,9 @@
     $("#when").textContent = whenText();
     for (const m of maps) {
       $(".map-cap", m.el).textContent = caption(m);
-      $(".tag", m.el).hidden = !(m.model === "gfs" && state.product === "snow");
+      const label = tag(m);
+      $(".tag", m.el).textContent = label;
+      $(".tag", m.el).hidden = !label;
       m.ink.setAttribute("aria-label", `${M.models[m.model].name} ${p.name.toLowerCase()}, ${whenText()}: ${caption(m)}`);
     }
     for (const b of $$("#product button")) b.setAttribute("aria-pressed", String(b.dataset.v === state.product));
@@ -349,15 +450,16 @@
   }
 
   function legend() {
-    const p = PRODUCTS[state.product], temp = p.unit === "°F";
+    const p = PRODUCTS[state.product], dense = p.colors.length > 16; // temperature: label every 10°
     const bins = p.colors.map((c, i) => {
-      const edge = temp ? (i === 0 ? null : p.breaks[i - 1]) : p.breaks[i];
-      const show = edge !== null && (!temp || edge % 10 === 0);
-      const thin = !temp && i % 2 === 1;
-      return `<div class="lg-bin${thin ? " thin" : ""}"><i style="background:${c}"></i><span>${show ? edge : "&nbsp;"}</span></div>`;
+      const edge = p.floor ? p.breaks[i] : i === 0 ? null : p.breaks[i - 1];
+      const show = edge !== null && (!dense || edge % 10 === 0);
+      const thin = !dense && i % 2 === 1;
+      const label = show ? edge.toLocaleString("en-US") : "&nbsp;";
+      return `<div class="lg-bin${thin ? " thin" : ""}"><i style="background:${c}"></i><span>${label}</span></div>`;
     });
-    const note = temp ? `<div class="lg-note">Gray is 30–35°F, around freezing.</div>`
-      : p.field === "snow" ? `<div class="lg-note">GFS snowfall is an estimate; see How this works.</div>` : "";
+    const words = state.product === "gust" ? gustNote() : p.note;
+    const note = words ? `<div class="lg-note">${words}</div>` : "";
     $("#legend").innerHTML = `<div class="lg-title">${p.title}</div><div class="lg-row">${bins.join("")}</div>${note}`;
   }
 
@@ -402,7 +504,7 @@
     state.product = v;
     if (PRODUCTS[v].kind === "window" && state.k === 0) state.k = 1;
     $("#hour").value = state.k;
-    legend(); redraw(true);
+    ensure(v); legend(); redraw(true);
   }
 
   function setModel(v) {
@@ -450,7 +552,7 @@
     $("#play").addEventListener("click", () => play(!playing));
     $("#towns").addEventListener("toggle", towns);
     window.addEventListener("hashchange", () => { // a link to another map on this page
-      readHash(); play(false); $("#hour").value = state.k; legend(); setModel(state.model);
+      readHash(); play(false); $("#hour").value = state.k; ensure(state.product); legend(); setModel(state.model);
     });
     document.addEventListener("keydown", e => {
       if (e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -533,16 +635,8 @@
     try {
       M = await (await fetch("data/manifest.json", { cache: "no-cache" })).json();
       G = M.grid;
-      const [geo, ...bins] = await Promise.all([
-        fetch("data/geo.json").then(r => r.json()),
-        ...MODELS.map(m => fetch(`data/${M.models[m].file}`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })),
-      ]);
-      GEO = geo;
-      const want = M.fields.length * M.steps.length * G.nx * G.ny;
-      MODELS.forEach((m, i) => {
-        DATA[m] = new Int16Array(bins[i]);
-        if (DATA[m].length !== want) throw new Error(`${m}: ${DATA[m].length} values, expected ${want}`);
-      });
+      if (!M.models.ecmwf.files) throw new Error("the page and its data are from different versions; reload in a few minutes");
+      GEO = await (await fetch("data/geo.json")).json();
     } catch (err) {
       $("#lede").textContent = `The forecast data didn't load (${err.message}).`;
       return;
@@ -560,6 +654,7 @@
     readHash();
     wire();
     $("#hour").value = state.k;
+    ensure(state.product);
     legend();
     setModel(state.model);
     if (document.fonts) document.fonts.ready.then(() => redraw(false));

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Colorado forecast maps</title>
-<meta name="description" content="ECMWF and GFS forecasts for Colorado side by side: precipitation, snowfall and temperature every 6 hours for 10 days.">
+<meta name="description" content="ECMWF and GFS forecasts for Colorado side by side: precipitation, snow, temperature, dew point, humidity, wind, gusts, clouds, moisture and instability every 6 hours for 10 days.">
 <link rel="preload" href="fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/ibm-plex-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -16,13 +16,30 @@
   <h1>Forecast maps</h1>
   <p class="lede" id="lede">Loading the newest model runs…</p>
 
-  <div class="controls">
-    <div class="switch" role="group" aria-label="Map" id="product">
+  <div class="products" role="group" aria-label="Map" id="product">
+    <div class="pgroup"><span class="plabel">Rain and snow</span><div class="switch">
       <button type="button" data-v="precip"><span class="long">Precipitation</span><span class="short">Precip</span></button>
-      <button type="button" data-v="precip6"><span class="long">6-hour precipitation</span><span class="short">6-hour</span></button>
-      <button type="button" data-v="snow">Snowfall</button>
+      <button type="button" data-v="precip6"><span class="long">6-hour</span><span class="short">6-hour</span></button>
+      <button type="button" data-v="snow"><span class="long">Snowfall</span><span class="short">Snow</span></button>
+      <button type="button" data-v="depth"><span class="long">Snow depth</span><span class="short">Depth</span></button>
+    </div></div>
+    <div class="pgroup"><span class="plabel">Temperature</span><div class="switch">
       <button type="button" data-v="temp"><span class="long">Temperature</span><span class="short">Temp</span></button>
-    </div>
+      <button type="button" data-v="dewpt">Dew point</button>
+      <button type="button" data-v="rh">Humidity</button>
+    </div></div>
+    <div class="pgroup"><span class="plabel">Wind</span><div class="switch">
+      <button type="button" data-v="wind">Wind</button>
+      <button type="button" data-v="gust">Gusts</button>
+    </div></div>
+    <div class="pgroup"><span class="plabel">Sky</span><div class="switch">
+      <button type="button" data-v="cloud">Clouds</button>
+      <button type="button" data-v="pwat"><span class="long">Precipitable water</span><span class="short">Water vapor</span></button>
+      <button type="button" data-v="cape"><span class="long">Instability</span><span class="short">CAPE</span></button>
+    </div></div>
+  </div>
+
+  <div class="controls">
     <div class="switch" role="group" aria-label="Model" id="model">
       <button type="button" data-v="ecmwf">ECMWF</button>
       <button type="button" data-v="gfs">GFS</button>
@@ -66,7 +83,9 @@
     <h2>How this works</h2>
     <p>Both maps come from the same run of each model: the newest 00z or 12z run that both have finished, every 6 hours out to 10 days. Times are Mountain Time.</p>
     <p>The models' grids are 0.25° (about 25 km) apart, so single peaks and valleys are smoothed over; the map blends between grid points.</p>
-    <p>Snowfall is figured at 10 inches of snow per inch of water. ECMWF's is the model's own snowfall. GFS doesn't put out snowfall in these files, so its map is an estimate: each 6-hour precipitation total times the share of those hours GFS called the precipitation type snow.</p>
+    <p>Snowfall is figured at 10 inches of snow per inch of water. ECMWF's is the model's own snowfall. GFS doesn't put out snowfall in these files, so its map is an estimate: each 6-hour precipitation total times the share of those hours GFS called the precipitation type snow. Snow depth is the snow on the ground; each model starts from its own estimate of today's snowpack.</p>
+    <p>Humidity is figured from each model's temperature and dew point, over liquid water. Wind is the average wind 10 m (33 ft) above the ground at that hour. Gusts aren't measured the same way: ECMWF's are the strongest gust in the hours before each time (the map says how many), GFS's are the gust at that hour, so ECMWF's tend to run higher.</p>
+    <p>Precipitable water is all the water vapor over a spot, as inches of water if it all fell out. Instability (CAPE) is the energy a rising storm updraft could gain: ECMWF's is for the most unstable air at any height, GFS's for the most unstable air in the lowest 180 mb. Summer afternoons have the most.</p>
     <p>Hover or tap for values. ⌘- or Ctrl-scroll, pinch or double-click to zoom; drag to move.</p>
   </section>
 </main>

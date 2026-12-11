@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Write web/palette.js: the maps' color ramps, computed rather than picked by eye.
 
-Every ramp has thirteen steps from light to dark at the same OKLCH lightness as the reference blue ramp (the
-data-viz reference palette's steps 100-700), one hue per ramp:
-    snow     the reference blue itself
+Every ramp runs light to dark along the reference blue ramp's OKLCH lightness (the data-viz reference palette's
+steps 100-700), one hue per ramp, reused by meaning since only one map's colors are on screen at a time:
+    snow     the reference blue itself (snowfall and snow depth)
     precip   teal-green, hue 165
     cold     the reference blue (temperature below freezing)
-    warm     red-orange, hue 40 (temperature above freezing)
-    neutral  a warm gray for the band around freezing
+    warm     red-orange, hue 40 (temperature above freezing; instability)
+    neutral  a warm gray for the middle band of a two-sided scale
+    moist    green, hue 140, 14 steps (dew point, precipitable water)
+    dry/wet  brown hue 70 and green hue 140, 4 steps each (the two sides of humidity)
+    wind     amber to brown, hue 75 (wind and gusts)
+    cloud    near-neutral gray, 9 steps
 Chroma follows the reference blue's own rise and fall (pale at the light end, strongest mid-ramp), scaled per
 hue and held inside the sRGB gamut, so no ramp's light end turns neon.
 """
@@ -56,10 +60,17 @@ def to_hex(rgb):
     return "#" + "".join(f"{round(min(max(_gam(min(max(c, 0), 1)), 0), 1) * 255):02x}" for c in rgb)
 
 
-def ramp(hue, k):
+def ramp(hue, k, n=13, first=0.0, last=12.0):
+    """n steps at one hue, their lightness and chroma read off the reference blue between its steps first..last
+    (0 = lightest, 12 = darkest, fractions blend neighbors), chroma scaled by k and held inside sRGB."""
+    prof = [hex_to_oklch(h)[:2] for h in BLUE]
     out = []
-    for h in BLUE:
-        L, C, _ = hex_to_oklch(h)
+    for i in range(n):
+        t = first + (last - first) * i / max(n - 1, 1)
+        j = min(int(t), len(BLUE) - 2)
+        f = t - j
+        L = prof[j][0] * (1 - f) + prof[j + 1][0] * f
+        C = prof[j][1] * (1 - f) + prof[j + 1][1] * f
         lo, hi = 0.0, C * k
         for _ in range(40):  # largest chroma at this lightness and hue that stays inside sRGB
             mid = (lo + hi) / 2
@@ -73,8 +84,13 @@ def main():
         "precip": ramp(165, 0.8),
         "snow": BLUE,
         "cold": BLUE,
-        "warm": ramp(40, 1.0),
+        "warm": ramp(40, 1.0),            # also instability (CAPE): energy
         "neutral": to_hex(oklch_to_rgb(0.885, 0.006, 100)),
+        "moist": ramp(140, 0.8, n=14),    # dew point and precipitable water: water in the air
+        "dry": ramp(70, 0.9, n=4, first=1, last=11),    # humidity below the middle band, light to dark
+        "wet": ramp(140, 0.8, n=4, first=1, last=11),   # humidity above it
+        "wind": ramp(75, 0.9),            # wind and gusts (amber to brown; no purple)
+        "cloud": ramp(250, 0.08, n=9),    # cloud cover: near-neutral grays
     }
     path = Path(__file__).resolve().parent / "web" / "palette.js"
     path.write_text("// Written by palette.py; rerun it rather than editing these by hand.\n"

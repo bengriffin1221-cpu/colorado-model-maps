@@ -1,23 +1,40 @@
 #!/usr/bin/env python3
 """Download the newest ECMWF and GFS forecasts for Colorado and write the map page's data.
 
-    python3 fetch.py                  # newest 00z/12z run both models have finished
-    python3 fetch.py --run 2026120712 # a particular run
+    python3 fetch.py                   # newest 00z/12z run both models have finished
+    python3 fetch.py --run 2026120712  # a particular run
+    python3 fetch.py --have URL        # skip if the page whose manifest is at URL already has the newest run
 
 It takes the newest 00z or 12z run that both models have published out to 240 hours. From each file's index it
 downloads only the fields the maps use (no GRIB file is kept on disk), crops them to the box around Colorado,
-converts units and writes:
+converts units and writes, for each model and field,
 
-    web/data/<model>-<run>.bin   int16 little-endian, laid out [field][step][row][col], rows north to south
-    web/data/manifest.json       run, steps, grid, scales and file names; written last, so the page never
-                                 sees half an update
+    web/data/<model>-<run>-<field>.bin   int16 little-endian, [step][row][col], rows north to south,
+                                         -32768 where there is no data
 
-Fields
+and then web/data/manifest.json, last, so the page never sees half an update.
+
+Fields (both models)
     precip  total precipitation since the run began, inches (ECMWF tp, GFS APCP 0-N h)
-    snow    total snowfall since the run began at 10 inches of snow per inch of water (ECMWF sf, the model's
-            own snowfall; GFS has none in these files, so each 6-hour precipitation total is multiplied by the
-            share of those 6 hours GFS called the precipitation type snow, CSNOW averaged over the window)
-    temp    temperature 2 m above ground, degrees F
+    snow    total snowfall since the run began at 10 inches of snow per inch of water (ECMWF sf, the model's own
+            snowfall; GFS has none in these files, so each 6-hour precipitation total is multiplied by the share of
+            those 6 hours GFS called the precipitation type snow, CSNOW averaged over the window)
+    temp    temperature 2 m above ground, °F
+    dewpt   dew point 2 m above ground, °F
+    wind    wind speed 10 m above ground at that hour, mph (from the u and v components)
+    gust    wind gusts, mph. ECMWF: the strongest gust in a window before each time (10fg covers the last hour to
+            hour 90 and the last 6 hours after hour 144; 10fg3 the last 3 hours in between). Each step's window
+            is read from its message and written to the manifest. GFS: the gust at that hour (GUST).
+    depth   snow depth, inches (ECMWF snow water equivalent sd over snow density rsn; GFS SNOD)
+    pwat    precipitable water, inches (ECMWF tcwv, GFS PWAT)
+    cloud   total cloud cover at that hour, % (ECMWF tcc; GFS TCDC for the entire atmosphere, the instant record)
+    cape    instability, J/kg (ECMWF most-unstable CAPE mucape; GFS CAPE of the most unstable air in the lowest
+            180 mb)
+
+precip, snow and temp must all be there, or the update stops and the page keeps its last run. Any other field
+that the index lacks or lists twice at a step, or whose record fails its checks, is written as no data for that
+step. A download that still fails after its retries stops the update, so the next hourly run tries again rather
+than leaving a gap for 12 hours.
 
 ECMWF data: (c) European Centre for Medium-Range Weather Forecasts (ECMWF), CC BY 4.0. GFS: NOAA/NCEP.
 """
@@ -47,9 +64,12 @@ LONS = np.round(np.arange(WEST, EAST + RES / 2, RES), 4)
 LATS = np.round(np.arange(NORTH, SOUTH - RES / 2, -RES), 4)  # north to south
 STEPS = list(range(0, 241, 6))  # every 6 hours out to 10 days
 
-FIELDS = ["precip", "snow", "temp"]
-SCALE = {"precip": 1000, "snow": 100, "temp": 10}  # thousandths of an inch, hundredths of an inch, tenths of a degree
-UNITS = {"precip": "in", "snow": "in", "temp": "°F"}
+FIELDS = ["precip", "snow", "temp", "dewpt", "wind", "gust", "depth", "pwat", "cloud", "cape"]
+SCALE = {"precip": 1000, "snow": 100, "temp": 10, "dewpt": 10, "wind": 10, "gust": 10, "depth": 10,
+         "pwat": 1000, "cloud": 10, "cape": 1}
+UNITS = {"precip": "in", "snow": "in", "temp": "°F", "dewpt": "°F", "wind": "mph", "gust": "mph", "depth": "in",
+         "pwat": "in", "cloud": "%", "cape": "J/kg"}
+NODATA = -32768
 
 ECMWF = "https://data.ecmwf.int/forecasts"
 GFS = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
@@ -58,15 +78,30 @@ WORKERS = {"ecmwf": 4, "gfs": 8}  # ECMWF counts each parallel connection agains
 
 M_TO_IN = 1 / 0.0254
 MM_TO_IN = 1 / 25.4
+MPS_TO_MPH = 3600 / 1609.344
 
-# What each message must say about itself before its numbers are used.
+# GRIB records each model's files must supply, by the short name ecCodes gives them, and the units they must say.
+ECMWF_PARAMS = ("tp", "sf", "2t", "2d", "10u", "10v", "10fg", "10fg3", "sd", "rsn", "tcwv", "tcc", "mucape")
+GFS_INSTANT = {  # instantaneous records: short name -> (variable, level) in the .idx file
+    "2t": ("TMP", "2 m above ground"),
+    "2d": ("DPT", "2 m above ground"),
+    "10u": ("UGRD", "10 m above ground"),
+    "10v": ("VGRD", "10 m above ground"),
+    "gust": ("GUST", "surface"),
+    "sde": ("SNOD", "surface"),
+    "pwat": ("PWAT", "entire atmosphere (considered as a single layer)"),
+    "tcc": ("TCDC", "entire atmosphere"),
+    "cape": ("CAPE", "180-0 mb above ground"),
+}
+CORE = {"ecmwf": {"tp", "sf", "2t"}, "gfs": {"tp", "csnow", "2t"}}  # the update stops without these
 EXPECT_UNITS = {
-    ("ecmwf", "tp"): "m",
-    ("ecmwf", "sf"): "m of water equivalent",
-    ("ecmwf", "2t"): "K",
-    ("gfs", "tp"): "kg m**-2",
-    ("gfs", "csnow"): "(Code table 4.222)",
-    ("gfs", "2t"): "K",
+    ("ecmwf", "tp"): "m", ("ecmwf", "sf"): "m of water equivalent", ("ecmwf", "2t"): "K", ("ecmwf", "2d"): "K",
+    ("ecmwf", "10u"): "m s**-1", ("ecmwf", "10v"): "m s**-1", ("ecmwf", "10fg"): "m s**-1",
+    ("ecmwf", "10fg3"): "m s**-1", ("ecmwf", "sd"): "m of water equivalent", ("ecmwf", "rsn"): "kg m**-3",
+    ("ecmwf", "tcwv"): "kg m**-2", ("ecmwf", "tcc"): "(0 - 1)", ("ecmwf", "mucape"): "J kg**-1",
+    ("gfs", "tp"): "kg m**-2", ("gfs", "csnow"): "(Code table 4.222)", ("gfs", "2t"): "K", ("gfs", "2d"): "K",
+    ("gfs", "10u"): "m s**-1", ("gfs", "10v"): "m s**-1", ("gfs", "gust"): "m s**-1", ("gfs", "sde"): "m",
+    ("gfs", "pwat"): "kg m**-2", ("gfs", "tcc"): "%", ("gfs", "cape"): "J kg**-1",
 }
 
 _local = threading.local()
@@ -76,6 +111,10 @@ _lock = threading.Lock()
 
 class Missing(Exception):
     """The file isn't there (yet)."""
+
+
+def warn(msg: str) -> None:
+    print(f"warning: {msg}", flush=True)
 
 
 def session() -> requests.Session:
@@ -132,57 +171,71 @@ def gfs_url(run: dt.datetime, step: int, ext: str = "") -> str:
 
 
 def ecmwf_ranges(run: dt.datetime, step: int) -> dict[str, tuple[int, int]]:
-    """Byte ranges of tp, sf and 2t in one ECMWF file, from its JSON-lines index."""
+    """Byte ranges of the wanted records in one ECMWF file, from its JSON-lines index. A record listed twice is
+    dropped (and is an error if it is a core one)."""
     want: dict[str, tuple[int, int]] = {}
+    twice = set()
     for line in get(ecmwf_url(run, step, "index")).decode().splitlines():
         if not line.strip():
             continue
         r = json.loads(line)
-        if r.get("levtype") == "sfc" and r["param"] in ("tp", "sf", "2t"):
+        if r.get("levtype") == "sfc" and r["param"] in ECMWF_PARAMS:
             if r["param"] in want:
-                raise RuntimeError(f"ECMWF step {step}: two {r['param']} records")
-            if int(r["step"]) != step:
-                raise RuntimeError(f"ECMWF step {step}: index lists step {r['step']}")
+                twice.add(r["param"])
             start = int(r["_offset"])
             want[r["param"]] = (start, start + int(r["_length"]) - 1)
-    if len(want) != 3:
-        raise RuntimeError(f"ECMWF step {step}: index has {sorted(want)}, wanted tp, sf, 2t")
+    for p in twice:
+        want.pop(p)
+        warn(f"ECMWF step {step}: {p} listed twice; left out")
     return want
 
 
 def gfs_ranges(run: dt.datetime, step: int) -> dict[str, tuple[int, int]]:
-    """Byte ranges of 2 m temperature, total precipitation since the run began and the 6-hour average of the
-    categorical snow flag in one GFS file, from its text index (a record runs to the next record's offset)."""
+    """Byte ranges of the wanted records in one GFS file, from its text index (a record runs to the next record's
+    offset). Each instantaneous record must match exactly once."""
     recs = [l.split(":") for l in get(gfs_url(run, step, ".idx")).decode().splitlines() if l.strip()]
     offsets = [int(r[1]) for r in recs]
     when_t = "anl" if step == 0 else f"{step} hour fcst"
-    want: dict[str, tuple[int, int]] = {}
+    totals = {f"0-{step} hour acc fcst"} | ({f"0-{step // 24} day acc fcst"} if step and step % 24 == 0 else set())
+    found: dict[str, list[int]] = {}
     for i, r in enumerate(recs):
         var, level, when = r[3], r[4], r[5]
-        key = None
-        if var == "TMP" and level == "2 m above ground" and when == when_t:
-            key = "2t"
-        elif step and var == "APCP" and level == "surface" and when in (
-                f"0-{step} hour acc fcst", f"0-{step // 24} day acc fcst" if step % 24 == 0 else None):
-            # the run total ("0-1 day" at f024). At f006 the 6-hour bucket shares its label and values.
-            key = "tp"
-        elif step and var == "CSNOW" and level == "surface" and when == f"{step - 6}-{step} hour ave fcst":
-            key = "csnow"
-        if key:
-            if i + 1 == len(recs):
-                raise RuntimeError(f"GFS f{step:03d}: {key} is the file's last record; its length is unknown")
-            want[key] = (offsets[i], offsets[i + 1] - 1)
-    need = {"2t", "tp", "csnow"} if step else {"2t"}
-    if set(want) != need:
-        raise RuntimeError(f"GFS f{step:03d}: found {sorted(want)}, wanted {sorted(need)}")
+        for short, (v, lev) in GFS_INSTANT.items():
+            if var == v and level == lev and when == when_t:
+                found.setdefault(short, []).append(i)
+        if step and var == "APCP" and level == "surface" and when in totals:
+            found["tp"] = [i]  # the run total; at f006 the 6-hour bucket shares its label and its values
+        if step and var == "CSNOW" and level == "surface" and when == f"{step - 6}-{step} hour ave fcst":
+            found.setdefault("csnow", []).append(i)
+    want = {}
+    for short, rows in found.items():
+        if len(rows) != 1:
+            warn(f"GFS f{step:03d}: {short} matches {len(rows)} records; left out")
+            continue
+        i = rows[0]
+        if i + 1 == len(recs):
+            warn(f"GFS f{step:03d}: {short} is the file's last record; its length is unknown; left out")
+            continue
+        want[short] = (offsets[i], offsets[i + 1] - 1)
     return want
 
 
 # ---- decoding ------------------------------------------------------------------------------------------------
 
-def decode(model: str, buf: bytes, short: str, step_range: str) -> np.ndarray:
-    """One GRIB2 message (bytes) -> the box around Colorado, rows north to south. The grid's origin, spacing and
-    scan direction are read from the message itself, and its field, step and units are checked."""
+def step_ok(model: str, short: str, step: int, sr: str) -> bool:
+    """Whether a message's step range is the one this field should have at this step."""
+    if short in ("tp", "sf"):
+        return sr in ("0", "0-0") if step == 0 else sr == f"0-{step}"
+    if short == "csnow":
+        return sr == f"{step - 6}-{step}"
+    if short in ("10fg", "10fg3"):  # a window ending at the step; its length is recorded
+        return sr == "0" if step == 0 else sr.endswith(f"-{step}")
+    return sr == str(step)
+
+
+def decode(model: str, buf: bytes, short: str, step: int) -> tuple[np.ndarray, str]:
+    """One GRIB2 message (bytes) -> (the box around Colorado, rows north to south; its step range). The grid's
+    origin, spacing and scan direction are read from the message itself, and its field, step and units checked."""
     gid = eccodes.codes_new_from_message(buf)
     try:
         eccodes.codes_set(gid, "stepUnits", "h")  # so stepRange reads in hours even for a "0-1 day" record
@@ -197,9 +250,8 @@ def decode(model: str, buf: bytes, short: str, step_range: str) -> np.ndarray:
     finally:
         eccodes.codes_release(gid)
 
-    ok_ranges = {step_range, "0-0"} if step_range == "0" else {step_range}  # an accumulation at step 0
-    if info["shortName"] != short or info["stepRange"] not in ok_ranges:
-        raise RuntimeError(f"{model}: expected {short} {step_range}, message is {info['shortName']} {info['stepRange']}")
+    if info["shortName"] != short or not step_ok(model, short, step, info["stepRange"]):
+        raise RuntimeError(f"{model} step {step}: expected {short}, message is {info['shortName']} {info['stepRange']}")
     if info["units"] != EXPECT_UNITS[(model, short)]:
         raise RuntimeError(f"{model} {short}: units {info['units']!r}, expected {EXPECT_UNITS[(model, short)]!r}")
     if info["gridType"] != "regular_ll" or abs(di - RES) > 1e-9 or abs(dj - RES) > 1e-9:
@@ -218,57 +270,92 @@ def decode(model: str, buf: bytes, short: str, step_range: str) -> np.ndarray:
         raise RuntimeError(f"{model} {short}: grid has no point at {e}") from None
     box = grid[np.ix_(rows, cols)].astype(np.float64)
     if bitmap and np.any(box == missing):
-        raise RuntimeError(f"{model} {short} {step_range}: missing values inside the box")
-    return box
+        raise RuntimeError(f"{model} {short} {info['stepRange']}: missing values inside the box")
+    return box, info["stepRange"]
 
 
-def fetch_model(model: str, run: dt.datetime) -> dict[str, np.ndarray]:
-    """Every step of one run -> {"precip", "snow", "temp"} arrays [step][row][col] in inches and degrees F."""
+def window_hours(sr: str) -> int:
+    a, _, b = sr.partition("-")
+    return int(b) - int(a) if b else 0
+
+
+def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], list[int]]:
+    """Every step of one run -> ({field: array [step][row][col] in display units, NaN = no data},
+    gust window in hours at each step)."""
     ranges_of = ecmwf_ranges if model == "ecmwf" else gfs_ranges
     url_of = (lambda s: ecmwf_url(run, s, "grib2")) if model == "ecmwf" else (lambda s: gfs_url(run, s))
     ny, nx = len(LATS), len(LONS)
-    raw = {k: np.zeros((len(STEPS), ny, nx)) for k in ("tp", "sf", "csnow", "2t")}
-
-    def step_range(short: str, step: int) -> str:
-        if short == "2t":
-            return str(step)
-        if short == "csnow":
-            return f"{step - 6}-{step}"
-        return f"0-{step}" if step else "0"
+    shorts = ECMWF_PARAMS if model == "ecmwf" else (*GFS_INSTANT, "tp", "csnow")
+    raw = {k: np.full((len(STEPS), ny, nx), np.nan) for k in shorts}
+    windows = {k: [0] * len(STEPS) for k in ("10fg", "10fg3")}
 
     def one(job):
         k, step, short, rng = job
-        buf = get(url_of(step), rng)
+        buf = get(url_of(step), rng)  # a failed download stops the update; the next hourly run tries again
         with _lock:
             _bytes[model] += len(buf)
-        return k, short, decode(model, buf, short, step_range(short, step))
+        try:
+            return k, short, *decode(model, buf, short, step)
+        except Exception as e:  # noqa: BLE001  a record that fails its checks
+            if short in CORE[model]:
+                raise
+            warn(f"{model} step {step} {short}: {e}; left out")
+            return k, short, None, ""
 
     with cf.ThreadPoolExecutor(WORKERS[model]) as ex:
         ranges = list(ex.map(lambda s: ranges_of(run, s), STEPS))
+        for k, step in enumerate(STEPS):
+            need = {s for s in CORE[model] if not (step == 0 and s in ("tp", "csnow"))}
+            if need - set(ranges[k]):
+                raise RuntimeError(f"{model} step {step}: index lacks {sorted(need - set(ranges[k]))}")
         jobs = [(k, step, short, rng) for k, step in enumerate(STEPS) for short, rng in ranges[k].items()]
-        for k, short, box in ex.map(one, jobs):
-            raw[short][k] = box
+        for k, short, box, sr in ex.map(one, jobs):
+            if box is not None:
+                raw[short][k] = box
+                if short in windows:
+                    windows[short][k] = window_hours(sr)
 
+    # accumulations are zero when a run begins
+    for short in ("tp", "sf", "csnow"):
+        if short in raw:
+            raw[short][0] = 0.0
+    k_to_f = lambda a: (a - 273.15) * 9 / 5 + 32  # noqa: E731
+    out = {"temp": k_to_f(raw["2t"]), "dewpt": k_to_f(raw["2d"]),
+           "wind": np.hypot(raw["10u"], raw["10v"]) * MPS_TO_MPH}
     if model == "ecmwf":
-        precip = raw["tp"] * M_TO_IN
-        snow = raw["sf"] * M_TO_IN * 10
+        out["precip"] = raw["tp"] * M_TO_IN
+        out["snow"] = raw["sf"] * M_TO_IN * 10
+        gust = np.where(np.isfinite(raw["10fg3"]), raw["10fg3"], raw["10fg"])  # 10fg3 only where it replaces 10fg
+        win = [w3 or w1 for w1, w3 in zip(windows["10fg"], windows["10fg3"])]
+        gust[[k for k, w in enumerate(win) if w == 0]] = np.nan  # no window: hour 0 holds only zeros
+        out["gust"] = gust * MPS_TO_MPH
+        with np.errstate(invalid="ignore", divide="ignore"):
+            depth_m = np.where(raw["sd"] > 0, raw["sd"] * 1000 / raw["rsn"], 0.0)
+        out["depth"] = np.where(np.isfinite(raw["sd"]) & np.isfinite(raw["rsn"]), depth_m, np.nan) * M_TO_IN
+        out["pwat"] = raw["tcwv"] * MM_TO_IN
+        out["cloud"] = raw["tcc"] * 100
+        out["cape"] = raw["mucape"]
     else:
-        precip = raw["tp"] * MM_TO_IN
+        out["precip"] = raw["tp"] * MM_TO_IN
         frac = raw["csnow"]
-        if frac.min() < -1e-6 or frac.max() > 1 + 1e-6:
-            raise RuntimeError(f"GFS CSNOW average outside 0-1: {frac.min()}..{frac.max()}")
-        six_hour = np.diff(precip, axis=0, prepend=precip[:1])
-        snow = np.cumsum(np.clip(six_hour, 0, None) * np.clip(frac, 0, 1) * 10, axis=0)
-    temp = (raw["2t"] - 273.15) * 9 / 5 + 32
+        if np.nanmin(frac) < -1e-6 or np.nanmax(frac) > 1 + 1e-6:
+            raise RuntimeError(f"GFS CSNOW average outside 0-1: {np.nanmin(frac)}..{np.nanmax(frac)}")
+        six_hour = np.diff(out["precip"], axis=0, prepend=out["precip"][:1])
+        out["snow"] = np.cumsum(np.clip(six_hour, 0, None) * np.clip(frac, 0, 1) * 10, axis=0)
+        out["gust"] = raw["gust"] * MPS_TO_MPH
+        win = [0] * len(STEPS)  # the gust at that hour
+        out["depth"] = raw["sde"] * M_TO_IN
+        out["pwat"] = raw["pwat"] * MM_TO_IN
+        out["cloud"] = raw["tcc"]
+        out["cape"] = raw["cape"]
 
-    out = {"precip": precip, "snow": snow, "temp": temp}
     for name in ("precip", "snow"):  # running totals never go down; packing noise can make them dip a hair
         a = out[name]
         dip = float((np.maximum.accumulate(a, axis=0) - a).max())
         if dip > 0.02:
             raise RuntimeError(f"{model} {name}: running total drops by {dip:.3f} in")
         out[name] = np.maximum.accumulate(np.clip(a, 0, None), axis=0)
-    return out
+    return out, win
 
 
 # ---- which run -----------------------------------------------------------------------------------------------
@@ -286,22 +373,30 @@ def newest_common_run(now: dt.datetime) -> dt.datetime:
 
 # ---- output --------------------------------------------------------------------------------------------------
 
-def write(run: dt.datetime, models: dict[str, dict[str, np.ndarray]]) -> None:
+def quantize(model: str, name: str, a: np.ndarray) -> np.ndarray:
+    q = np.round(a * SCALE[name])
+    ok = np.isfinite(q)
+    lo, hi = (q[ok].min(), q[ok].max()) if ok.any() else (0, 0)
+    if lo < -32767 or hi > 32767:
+        if name in ("precip", "snow", "temp"):
+            raise RuntimeError(f"{model} {name} doesn't fit the file's int16 ({lo}..{hi})")
+        warn(f"{model} {name}: values {lo}..{hi} clipped to fit int16")
+        q = np.clip(q, -32767, 32767)
+    return np.where(ok, q, NODATA).astype("<i2")
+
+
+def write(run: dt.datetime, models: dict[str, tuple[dict[str, np.ndarray], list[int]]]) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     tag = run.strftime("%Y%m%d%H")
     files = {}
-    for model, fields in models.items():
-        stack = []
+    for model, (fields, _) in models.items():
+        files[model] = {}
         for name in FIELDS:
-            q = np.round(fields[name] * SCALE[name])
-            if q.min() < -32768 or q.max() > 32767:
-                raise RuntimeError(f"{model} {name} doesn't fit the file's int16 ({q.min()}..{q.max()})")
-            stack.append(q.astype("<i2"))
-        name = f"{model}-{tag}.bin"
-        tmp = OUT / (name + ".tmp")
-        tmp.write_bytes(np.stack(stack).tobytes())
-        os.replace(tmp, OUT / name)
-        files[model] = name
+            fname = f"{model}-{tag}-{name}.bin"
+            tmp = OUT / (fname + ".tmp")
+            tmp.write_bytes(quantize(model, name, fields[name]).tobytes())
+            os.replace(tmp, OUT / fname)
+            files[model][name] = fname
 
     manifest = {
         "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -311,16 +406,19 @@ def write(run: dt.datetime, models: dict[str, dict[str, np.ndarray]]) -> None:
         "fields": FIELDS,
         "scale": SCALE,
         "units": UNITS,
+        "nodata": NODATA,
+        "gustWindow": {model: win for model, (_, win) in models.items()},  # hours before each step; 0 = at that hour
         "models": {
-            "ecmwf": {"name": "ECMWF", "about": "ECMWF IFS, 0.25° open data", "file": files["ecmwf"]},
-            "gfs": {"name": "GFS", "about": "NOAA GFS, 0.25°", "file": files["gfs"]},
+            "ecmwf": {"name": "ECMWF", "about": "ECMWF IFS, 0.25° open data", "files": files["ecmwf"]},
+            "gfs": {"name": "GFS", "about": "NOAA GFS, 0.25°", "files": files["gfs"]},
         },
     }
     tmp = OUT / "manifest.json.tmp"
     tmp.write_text(json.dumps(manifest, indent=1))
     os.replace(tmp, OUT / "manifest.json")
+    keep = {f for per in files.values() for f in per.values()}
     for old in OUT.glob("*.bin"):  # earlier runs, now that the manifest points at this one
-        if old.name not in files.values():
+        if old.name not in keep:
             old.unlink()
 
 
@@ -364,10 +462,11 @@ def main() -> None:
     for model in ("ecmwf", "gfs"):  # both must succeed before anything is written
         t0 = time.time()
         models[model] = fetch_model(model, run)
-        f = models[model]
-        print(f"{model}: {_bytes[model] / 1e6:.0f} MB in {time.time() - t0:.0f} s; "
-              f"10-day max precip {f['precip'][-1].max():.2f} in, snow {f['snow'][-1].max():.1f} in, "
-              f"temp {f['temp'].min():.0f} to {f['temp'].max():.0f} °F", flush=True)
+        f, win = models[model]
+        gaps = {n: int(np.isnan(f[n]).all(axis=(1, 2)).sum()) for n in FIELDS}
+        print(f"{model}: {_bytes[model] / 1e6:.0f} MB in {time.time() - t0:.0f} s; 10-day max precip "
+              f"{f['precip'][-1].max():.2f} in, snow {f['snow'][-1].max():.1f} in; steps with no data: "
+              f"{ {n: g for n, g in gaps.items() if g} or 'none'}; gust windows (h): {sorted(set(win))}", flush=True)
     write(run, models)
     print(f"wrote {OUT / 'manifest.json'}")
     report(True)

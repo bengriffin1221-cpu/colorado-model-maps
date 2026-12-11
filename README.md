@@ -1,7 +1,13 @@
 # Colorado forecast maps
 
-ECMWF and GFS forecasts for Colorado, side by side: total precipitation, 6-hour precipitation, snowfall (10:1)
-and temperature, every 6 hours out to 10 days. `web/` is a static page that can sit on any host.
+ECMWF and GFS forecasts for Colorado, side by side, every 6 hours out to 10 days:
+
+- **Rain and snow:** total and 6-hour precipitation, snowfall (10:1), snow depth
+- **Temperature:** temperature, dew point, humidity
+- **Wind:** wind, gusts
+- **Sky:** cloud cover, precipitable water, instability (CAPE)
+
+`web/` is a static page that can sit on any host.
 
 ```
 python3 fetch.py     # newest 00z/12z run both models have finished; exits early if the page already has it
@@ -10,24 +16,39 @@ python3 serve.py     # preview at http://localhost:8041
 
 ## Files
 
-- `fetch.py` finds the newest run, downloads only the fields the maps use (byte ranges from each file's index, about
-  115 MB per run, nothing kept on disk), crops to 35.5–42.5° N, 111–100° W, converts units and writes
-  `web/data/<model>-<run>.bin` plus `web/data/manifest.json` (written last).
+- `fetch.py` finds the newest run and downloads only the fields the maps use: byte ranges from each file's index,
+  about 535 MB per run (208 MB ECMWF, 327 MB GFS, measured 2026-12-10), with nothing kept on disk. It crops to
+  35.5–42.5° N, 111–100° W, converts units and writes `web/data/<model>-<run>-<field>.bin` (ten fields per model,
+  about 107 KB each). `web/data/manifest.json` is written last.
+  - Precipitation, snowfall and temperature must be complete, or the update stops and the page keeps its last run.
+  - Any other field that's missing at a step is written as no data for that step.
 - `build_geo.py --src FOLDER` writes `web/data/geo.json` (county lines, state lines, towns, each grid point's
-  county). Run once; it reads Census county and municipality shapes from FOLDER and Natural Earth state lines.
-- `palette.py` writes `web/palette.js`, the color ramps (lightness steps matched to one reference blue).
-- `web/viewer.js` draws the maps in the browser from the grids: bilinear blending, zoom, hover values.
+  county). Run it once; it reads Census county and municipality shapes from FOLDER and Natural Earth state lines.
+- `palette.py` writes `web/palette.js`, the color ramps. Each ramp is one hue, with lightness steps matched to one
+  reference blue.
+- `web/viewer.js` draws the maps in the browser from the grids, with bilinear blending, zoom and hover values. It
+  loads a map's files the first time that map is picked.
 
 ## Data and credit (keep on the page)
 
 - ECMWF IFS forecast data, accessed from ECMWF's open data portal, © European Centre for Medium-Range Weather
-  Forecasts (ECMWF). Licensed under CC BY 4.0, which requires this attribution. Fields: `tp`, `sf`, `2t`.
-- GFS 0.25° from NOAA/NCEP via the NOAA Open Data Dissemination bucket on AWS (`noaa-gfs-bdp-pds`). Fields: APCP
-  run total, CSNOW 6-hour average, TMP 2 m.
-- GFS has no snowfall field in these files, so its snowfall is an estimate: each 6-hour precipitation total times
-  the share of those hours GFS called the precipitation type snow, at 10:1.
+  Forecasts (ECMWF). Licensed under CC BY 4.0, which requires this attribution.
+  - Fields: `tp`, `sf`, `2t`, `2d`, `10u`, `10v`, `10fg`/`10fg3`, `sd`, `rsn`, `tcwv`, `tcc`, `mucape`.
+- GFS 0.25° from NOAA/NCEP via the NOAA Open Data Dissemination bucket on AWS (`noaa-gfs-bdp-pds`).
+  - Fields: APCP run total, CSNOW 6-hour average, TMP, DPT 2 m, UGRD/VGRD 10 m, GUST, SNOD, PWAT, TCDC (entire
+    atmosphere, instantaneous), CAPE 180–0 mb above ground.
+- Where the models differ:
+  - **Snowfall:** GFS has no snowfall field in these files, so its snowfall is an estimate: each 6-hour
+    precipitation total times the share of those hours GFS called the precipitation type snow, at 10:1.
+  - **Gusts:** ECMWF's are the strongest gust in a window before each time: 1 hour to hour 90, 3 hours to hour 144,
+    6 hours after. The windows are read from the files and stored in the manifest. GFS's are the gust at that hour.
+  - **Humidity:** figured from temperature and dew point with the Magnus formula, over liquid water, for both
+    models.
+  - **Snow depth:** ECMWF's is snow water equivalent over snow density.
 
-## Checked (2026-12-07, 12z run)
+## Checked
+
+2026-12-07, 12z run:
 
 - Seven test messages (both models; precipitation, snowfall, the snow flag and 2 m temperature) match an
   independent xarray/cfgrib decode: identical, or within 2e-5 K for temperature.
@@ -36,14 +57,35 @@ python3 serve.py     # preview at http://localhost:8041
 - GFS at Steamboat: 0.65 in here vs 0.68 in on Open-Meteo's finer GFS grid.
 - At hour 0 the high valleys are colder than the plains (Gunnison 11 °F vs La Junta 21 °F).
 
+2026-12-10, 12z run, the added fields:
+
+- 16 more messages match the cfgrib decode, within 2e-5.
+- ECMWF matches Open-Meteo's copy of the same run at Denver, Steamboat and Lamar on every 6-hourly step. Largest
+  differences: dew point 0.7 °F, wind 0.2 mph, gusts 0.1 mph, cloud 0.5%, CAPE 4 J/kg, snow depth 0.24 in;
+  precipitable water identical.
+- The gust comparison covers 31 of the 41 steps. Open-Meteo has no ECMWF gusts at hours 0 and 96–144, so the
+  3-hour `10fg3` field used at hours 96–144 is checked only by the cfgrib decode.
+- Humidity from the formula, against GFS's own 2 m humidity record at hours 24, 30 and 48:
+  - Above 0 °C: within 0.1–0.2 points (median).
+  - Between 0 and −10 °C: within about 1 point (median).
+  - Below −10 °C (14 °F): GFS's own number runs 5–8 points higher (up to 19). GFS appears to count saturation over
+    ice there; the page uses liquid water for both models, and says so.
+- Denver's humidity and wind in the page's town table equal the same bilinear sample computed in Python.
+- Precipitation, snowfall and temperature from the rewritten fetcher are byte-identical to the files the earlier
+  fetcher published for the same run.
+- The page leaves a block of no-data cells clear, with a dash in the hover card and town table. A map file that
+  fails to load says so for that model only; the other model and the other maps keep working.
+
 ## Updating and hosting
 
-`.github/workflows/update.yml` runs on GitHub every hour at :40. It asks the live page's `manifest.json` which run it
-shows; when both models have a newer one (about 7.5 hours after 00z and 12z, so around 12:35 AM and 12:35 PM
-Mountain), it runs `fetch.py` and publishes `web/` to GitHub Pages. Otherwise it stops in seconds. A push to `main`
-or the "Run workflow" button publishes right away. The forecast data is never committed (see `.gitignore`).
+`.github/workflows/update.yml` runs on GitHub every hour at :40.
 
-GitHub turns off scheduled workflows in a public repository after 60 days without a commit, so the workflow makes
-an empty commit when the last one is 45 days old.
+- It asks the live page's `manifest.json` which run it shows. When both models have a newer one (about 7.5 hours
+  after 00z and 12z, so around 12:35 AM and 12:35 PM Mountain), it runs `fetch.py` and publishes `web/` to GitHub
+  Pages. Otherwise it stops in seconds.
+- A push to `main` or the "Run workflow" button publishes right away.
+- The forecast data is never committed (see `.gitignore`).
+- GitHub turns off scheduled workflows in a public repository after 60 days without a commit, so the workflow makes
+  an empty commit when the last one is 45 days old.
 
 To preview locally, run `python3 fetch.py` first (the repository has no data files), then `python3 serve.py`.
