@@ -31,6 +31,12 @@ Fields (both models)
     cape    instability, J/kg (ECMWF most-unstable CAPE mucape; GFS CAPE of the most unstable air in the lowest
             180 mb)
 
+Cross sections (hours 0-120 only, every 6 h): temperature, relative humidity and the u and v wind at 850, 700, 600,
+500, 400, 300, 250 and 200 mb, plus surface pressure, written as cubes [step][level][row][col] (xt °C, xr %, xu and
+xv m/s) and grids [step][row][col] (xsp hPa; and the surface values the page starts each column from: xt2 °C,
+xrh2 % over liquid water from temperature and dew point, xu10 and xv10 m/s). Values under the ground are the
+models' own extrapolations; the page masks them with surface pressure.
+
 precip, snow and temp must all be there, or the update stops and the page keeps its last run. Any other field
 that the index lacks or lists twice at a step, or whose record fails its checks, is written as no data for that
 step. A download that still fails after its retries stops the update, so the next hourly run tries again rather
@@ -45,6 +51,7 @@ import concurrent.futures as cf
 import datetime as dt
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -70,6 +77,15 @@ SCALE = {"precip": 1000, "snow": 100, "temp": 10, "dewpt": 10, "wind": 10, "gust
 UNITS = {"precip": "in", "snow": "in", "temp": "°F", "dewpt": "°F", "wind": "mph", "gust": "mph", "depth": "in",
          "pwat": "in", "cloud": "%", "cape": "J/kg"}
 NODATA = -32768
+
+# cross sections: pressure levels both models carry, the first five days
+XS_LEVELS = [850, 700, 600, 500, 400, 300, 250, 200]
+XS_STEPS = [s for s in STEPS if s <= 120]
+XS_PARAMS = ("t", "r", "u", "v")
+XS_KEYS = [f"{p}{lev}" for p in XS_PARAMS for lev in XS_LEVELS]  # "t850" ... "v200"
+GFS_XS_VARS = {"t": "TMP", "r": "RH", "u": "UGRD", "v": "VGRD"}
+XS_FIELDS = ["xt", "xr", "xu", "xv", "xsp", "xt2", "xrh2", "xu10", "xv10"]
+XS_SCALE = {f: 10 for f in XS_FIELDS}  # tenths of a °C, %, m/s and hPa
 
 ECMWF = "https://data.ecmwf.int/forecasts"
 GFS = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
@@ -102,7 +118,15 @@ EXPECT_UNITS = {
     ("gfs", "tp"): "kg m**-2", ("gfs", "csnow"): "(Code table 4.222)", ("gfs", "2t"): "K", ("gfs", "2d"): "K",
     ("gfs", "10u"): "m s**-1", ("gfs", "10v"): "m s**-1", ("gfs", "gust"): "m s**-1", ("gfs", "sde"): "m",
     ("gfs", "pwat"): "kg m**-2", ("gfs", "tcc"): "%", ("gfs", "cape"): "J kg**-1",
+    **{(m, s): u for m in ("ecmwf", "gfs")
+       for s, u in (("t", "K"), ("r", "%"), ("u", "m s**-1"), ("v", "m s**-1"), ("sp", "Pa"))},
 }
+
+
+def ident(key: str) -> tuple[str, int | None]:
+    """A record's key -> (ecCodes short name, pressure level or None): "t500" -> ("t", 500), "sp" -> ("sp", None)."""
+    m = re.fullmatch(r"([truv])(\d{3})", key)
+    return (m.group(1), int(m.group(2))) if m else (key, None)
 
 _local = threading.local()
 _bytes = {"ecmwf": 0, "gfs": 0}
@@ -125,7 +149,7 @@ def session() -> requests.Session:
     return s
 
 
-def get(url: str, rng: tuple[int, int] | None = None, tries: int = 4) -> bytes:
+def get(url: str, rng: tuple[int, int] | None = None, tries: int = 6) -> bytes:
     """GET a file, or one byte range of it (end inclusive). A range request must come back as HTTP 206 with
     exactly that many bytes: a server that ignored the range would send the whole file (~100 MB for ECMWF)."""
     for k in range(tries):
@@ -146,16 +170,27 @@ def get(url: str, rng: tuple[int, int] | None = None, tries: int = 4) -> bytes:
         except (requests.ConnectionError, requests.Timeout, requests.HTTPError):
             if k == tries - 1:
                 raise
-            time.sleep(2 ** k)
+            time.sleep(min(2 ** k, 20))  # rides out a server resetting connections for up to about a minute
     raise AssertionError("unreachable")
 
 
-def exists(url: str) -> bool:
-    r = session().head(url, timeout=30)
-    if r.status_code in (405, 501):  # no HEAD: ask for the first byte instead
-        with session().get(url, headers={"Range": "bytes=0-0"}, timeout=30, stream=True) as g:
-            return g.status_code in (200, 206)
-    return r.status_code == 200
+def exists(url: str, tries: int = 6) -> bool:
+    """Whether a file is there. Retried like get(): six of the first 157 hourly runs failed here on a single
+    'connection reset by peer'."""
+    for k in range(tries):
+        try:
+            r = session().head(url, timeout=30)
+            if r.status_code in (405, 501):  # no HEAD: ask for the first byte instead
+                with session().get(url, headers={"Range": "bytes=0-0"}, timeout=30, stream=True) as g:
+                    return g.status_code in (200, 206)
+            if r.status_code in (429, 500, 502, 503, 504):
+                raise requests.HTTPError(f"HTTP {r.status_code} for {url}")
+            return r.status_code == 200
+        except (requests.ConnectionError, requests.Timeout, requests.HTTPError):
+            if k == tries - 1:
+                raise
+            time.sleep(min(2 ** k, 20))
+    raise AssertionError("unreachable")
 
 
 # ---- where the files are -------------------------------------------------------------------------------------
@@ -179,11 +214,19 @@ def ecmwf_ranges(run: dt.datetime, step: int) -> dict[str, tuple[int, int]]:
         if not line.strip():
             continue
         r = json.loads(line)
+        key = None
         if r.get("levtype") == "sfc" and r["param"] in ECMWF_PARAMS:
-            if r["param"] in want:
-                twice.add(r["param"])
+            key = r["param"]
+        elif step in XS_STEPS and r.get("levtype") == "sfc" and r["param"] == "sp":
+            key = "sp"
+        elif (step in XS_STEPS and r.get("levtype") == "pl" and r["param"] in XS_PARAMS
+              and str(r.get("levelist")) in {str(lev) for lev in XS_LEVELS}):
+            key = f"{r['param']}{r['levelist']}"
+        if key:
+            if key in want:
+                twice.add(key)
             start = int(r["_offset"])
-            want[r["param"]] = (start, start + int(r["_length"]) - 1)
+            want[key] = (start, start + int(r["_length"]) - 1)
     for p in twice:
         want.pop(p)
         warn(f"ECMWF step {step}: {p} listed twice; left out")
@@ -207,6 +250,13 @@ def gfs_ranges(run: dt.datetime, step: int) -> dict[str, tuple[int, int]]:
             found["tp"] = [i]  # the run total; at f006 the 6-hour bucket shares its label and its values
         if step and var == "CSNOW" and level == "surface" and when == f"{step - 6}-{step} hour ave fcst":
             found.setdefault("csnow", []).append(i)
+        if step in XS_STEPS and when == when_t:  # cross sections
+            if level.endswith(" mb") and level[:-3] in {str(lev) for lev in XS_LEVELS}:
+                for p, v in GFS_XS_VARS.items():
+                    if var == v:
+                        found.setdefault(f"{p}{level[:-3]}", []).append(i)
+            if var == "PRES" and level == "surface":
+                found.setdefault("sp", []).append(i)
     want = {}
     for short, rows in found.items():
         if len(rows) != 1:
@@ -233,14 +283,16 @@ def step_ok(model: str, short: str, step: int, sr: str) -> bool:
     return sr == str(step)
 
 
-def decode(model: str, buf: bytes, short: str, step: int) -> tuple[np.ndarray, str]:
+def decode(model: str, buf: bytes, key: str, step: int) -> tuple[np.ndarray, str]:
     """One GRIB2 message (bytes) -> (the box around Colorado, rows north to south; its step range). The grid's
-    origin, spacing and scan direction are read from the message itself, and its field, step and units checked."""
+    origin, spacing and scan direction are read from the message itself, and its field, pressure level (for a key
+    like "t500"), step and units checked."""
+    short, plevel = ident(key)
     gid = eccodes.codes_new_from_message(buf)
     try:
         eccodes.codes_set(gid, "stepUnits", "h")  # so stepRange reads in hours even for a "0-1 day" record
         g = lambda k: eccodes.codes_get(gid, k)  # noqa: E731
-        info = {k: g(k) for k in ("shortName", "units", "stepRange", "gridType", "Ni", "Nj")}
+        info = {k: g(k) for k in ("shortName", "units", "stepRange", "gridType", "Ni", "Nj", "typeOfLevel", "level")}
         lat0, lon0 = g("latitudeOfFirstGridPointInDegrees"), g("longitudeOfFirstGridPointInDegrees")
         di, dj = g("iDirectionIncrementInDegrees"), g("jDirectionIncrementInDegrees")
         ineg, jpos = g("iScansNegatively"), g("jScansPositively")
@@ -252,6 +304,9 @@ def decode(model: str, buf: bytes, short: str, step: int) -> tuple[np.ndarray, s
 
     if info["shortName"] != short or not step_ok(model, short, step, info["stepRange"]):
         raise RuntimeError(f"{model} step {step}: expected {short}, message is {info['shortName']} {info['stepRange']}")
+    if plevel is not None and (info["typeOfLevel"] != "isobaricInhPa" or info["level"] != plevel):
+        raise RuntimeError(f"{model} step {step}: expected {short} at {plevel} hPa, message is at "
+                           f"{info['typeOfLevel']} {info['level']}")
     if info["units"] != EXPECT_UNITS[(model, short)]:
         raise RuntimeError(f"{model} {short}: units {info['units']!r}, expected {EXPECT_UNITS[(model, short)]!r}")
     if info["gridType"] != "regular_ll" or abs(di - RES) > 1e-9 or abs(dj - RES) > 1e-9:
@@ -279,13 +334,13 @@ def window_hours(sr: str) -> int:
     return int(b) - int(a) if b else 0
 
 
-def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], list[int]]:
+def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], list[int], dict[str, np.ndarray]]:
     """Every step of one run -> ({field: array [step][row][col] in display units, NaN = no data},
-    gust window in hours at each step)."""
+    gust window in hours at each step, {cross-section field: array over XS_STEPS})."""
     ranges_of = ecmwf_ranges if model == "ecmwf" else gfs_ranges
     url_of = (lambda s: ecmwf_url(run, s, "grib2")) if model == "ecmwf" else (lambda s: gfs_url(run, s))
     ny, nx = len(LATS), len(LONS)
-    shorts = ECMWF_PARAMS if model == "ecmwf" else (*GFS_INSTANT, "tp", "csnow")
+    shorts = (*(ECMWF_PARAMS if model == "ecmwf" else (*GFS_INSTANT, "tp", "csnow")), *XS_KEYS, "sp")
     raw = {k: np.full((len(STEPS), ny, nx), np.nan) for k in shorts}
     windows = {k: [0] * len(STEPS) for k in ("10fg", "10fg3")}
 
@@ -355,7 +410,16 @@ def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], li
         if dip > 0.02:
             raise RuntimeError(f"{model} {name}: running total drops by {dip:.3f} in")
         out[name] = np.maximum.accumulate(np.clip(a, 0, None), axis=0)
-    return out, win
+
+    # cross sections: the first len(XS_STEPS) steps
+    n = len(XS_STEPS)
+    cube = lambda p: np.stack([raw[f"{p}{lev}"][:n] for lev in XS_LEVELS], axis=1)  # noqa: E731  [step][level][y][x]
+    t2c, d2c = raw["2t"][:n] - 273.15, raw["2d"][:n] - 273.15
+    with np.errstate(invalid="ignore"):
+        rh2 = np.clip(100 * np.exp(17.625 * d2c / (243.04 + d2c) - 17.625 * t2c / (243.04 + t2c)), 0, 100)
+        xs = {"xt": cube("t") - 273.15, "xr": np.clip(cube("r"), 0, 100), "xu": cube("u"), "xv": cube("v"),
+              "xsp": raw["sp"][:n] / 100, "xt2": t2c, "xrh2": rh2, "xu10": raw["10u"][:n], "xv10": raw["10v"][:n]}
+    return out, win, xs
 
 
 # ---- which run -----------------------------------------------------------------------------------------------
@@ -374,7 +438,7 @@ def newest_common_run(now: dt.datetime) -> dt.datetime:
 # ---- output --------------------------------------------------------------------------------------------------
 
 def quantize(model: str, name: str, a: np.ndarray) -> np.ndarray:
-    q = np.round(a * SCALE[name])
+    q = np.round(a * (SCALE.get(name) or XS_SCALE[name]))
     ok = np.isfinite(q)
     lo, hi = (q[ok].min(), q[ok].max()) if ok.any() else (0, 0)
     if lo < -32767 or hi > 32767:
@@ -385,18 +449,18 @@ def quantize(model: str, name: str, a: np.ndarray) -> np.ndarray:
     return np.where(ok, q, NODATA).astype("<i2")
 
 
-def write(run: dt.datetime, models: dict[str, tuple[dict[str, np.ndarray], list[int]]]) -> None:
+def write(run: dt.datetime, models: dict[str, tuple[dict, list[int], dict]]) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     tag = run.strftime("%Y%m%d%H")
-    files = {}
-    for model, (fields, _) in models.items():
-        files[model] = {}
-        for name in FIELDS:
+    files, xfiles = {}, {}
+    for model, (fields, _, xs) in models.items():
+        files[model], xfiles[model] = {}, {}
+        for name, data, into in [*((n, fields[n], files) for n in FIELDS), *((n, xs[n], xfiles) for n in XS_FIELDS)]:
             fname = f"{model}-{tag}-{name}.bin"
             tmp = OUT / (fname + ".tmp")
-            tmp.write_bytes(quantize(model, name, fields[name]).tobytes())
+            tmp.write_bytes(quantize(model, name, data).tobytes())
             os.replace(tmp, OUT / fname)
-            files[model][name] = fname
+            into[model][name] = fname
 
     manifest = {
         "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -407,16 +471,19 @@ def write(run: dt.datetime, models: dict[str, tuple[dict[str, np.ndarray], list[
         "scale": SCALE,
         "units": UNITS,
         "nodata": NODATA,
-        "gustWindow": {model: win for model, (_, win) in models.items()},  # hours before each step; 0 = at that hour
+        "gustWindow": {model: win for model, (_, win, _) in models.items()},  # hours before each step; 0 = at that hour
         "models": {
             "ecmwf": {"name": "ECMWF", "about": "ECMWF IFS, 0.25° open data", "files": files["ecmwf"]},
             "gfs": {"name": "GFS", "about": "NOAA GFS, 0.25°", "files": files["gfs"]},
+        },
+        "xsect": {  # cross sections: cubes [step][level][row][col] and grids [step][row][col] over these steps
+            "steps": XS_STEPS, "levels": XS_LEVELS, "fields": XS_FIELDS, "scale": XS_SCALE, "files": xfiles,
         },
     }
     tmp = OUT / "manifest.json.tmp"
     tmp.write_text(json.dumps(manifest, indent=1))
     os.replace(tmp, OUT / "manifest.json")
-    keep = {f for per in files.values() for f in per.values()}
+    keep = {f for group in (files, xfiles) for per in group.values() for f in per.values()}
     for old in OUT.glob("*.bin"):  # earlier runs, now that the manifest points at this one
         if old.name not in keep:
             old.unlink()
@@ -462,11 +529,14 @@ def main() -> None:
     for model in ("ecmwf", "gfs"):  # both must succeed before anything is written
         t0 = time.time()
         models[model] = fetch_model(model, run)
-        f, win = models[model]
+        f, win, xs = models[model]
         gaps = {n: int(np.isnan(f[n]).all(axis=(1, 2)).sum()) for n in FIELDS}
+        xgaps = {n: int(np.isnan(xs[n]).any()) for n in XS_FIELDS}
         print(f"{model}: {_bytes[model] / 1e6:.0f} MB in {time.time() - t0:.0f} s; 10-day max precip "
               f"{f['precip'][-1].max():.2f} in, snow {f['snow'][-1].max():.1f} in; steps with no data: "
-              f"{ {n: g for n, g in gaps.items() if g} or 'none'}; gust windows (h): {sorted(set(win))}", flush=True)
+              f"{ {n: g for n, g in gaps.items() if g} or 'none'}; gust windows (h): {sorted(set(win))}; "
+              f"cross-section fields with gaps: {[n for n, g in xgaps.items() if g] or 'none'}; surface pressure "
+              f"{np.nanmin(xs['xsp']):.0f}-{np.nanmax(xs['xsp']):.0f} hPa", flush=True)
     write(run, models)
     print(f"wrote {OUT / 'manifest.json'}")
     report(True)

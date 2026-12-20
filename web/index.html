@@ -48,6 +48,8 @@
     <div class="zoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="home" class="home">Whole map</button></div>
   </div>
 
+  <p class="draw-hint" id="draw-hint" hidden></p>
+
   <div class="timebar">
     <button type="button" id="play" aria-label="Play" aria-pressed="false"><span aria-hidden="true">▶</span></button>
     <input type="range" id="hour" min="0" max="40" step="1" value="40" aria-label="Forecast time">
@@ -74,6 +76,37 @@
 
   <div class="legend" id="legend"></div>
 
+  <section class="xs" id="xs" aria-labelledby="xs-h">
+    <h2 id="xs-h">Cross section</h2>
+    <p class="xs-lede">A slice through the air above the dashed line on the maps, from the ground up to about 39,000 ft.</p>
+    <div class="products">
+      <div class="pgroup"><span class="plabel">Line</span><div class="switch" id="xs-line">
+        <button type="button" data-v="we"><span class="long">West–east</span><span class="short">W–E</span></button>
+        <button type="button" data-v="ns"><span class="long">North–south</span><span class="short">N–S</span></button>
+        <button type="button" data-v="sw"><span class="long">Southwest–northeast</span><span class="short">SW–NE</span></button>
+        <button type="button" data-v="draw"><span class="long">Draw your own</span><span class="short">Draw</span></button>
+      </div></div>
+      <div class="pgroup"><span class="plabel">Shading</span><div class="switch" id="xs-var">
+        <button type="button" data-v="t"><span class="long">Temperature</span><span class="short">Temp</span></button>
+        <button type="button" data-v="r">Humidity</button>
+        <button type="button" data-v="w">Wind</button>
+      </div></div>
+    </div>
+    <p class="xs-name" id="xs-name"></p>
+    <div class="xs-panels" id="xs-panels">
+      <figure class="xs-panel" data-model="ecmwf">
+        <figcaption class="map-head"><span class="map-name">ECMWF</span><span class="xs-cap"></span></figcaption>
+        <div class="xs-frame"><canvas class="xs-base" role="img"></canvas><canvas class="xs-ink" aria-hidden="true"></canvas></div>
+      </figure>
+      <figure class="xs-panel" data-model="gfs">
+        <figcaption class="map-head"><span class="map-name">GFS</span><span class="xs-cap"></span></figcaption>
+        <div class="xs-frame"><canvas class="xs-base" role="img"></canvas><canvas class="xs-ink" aria-hidden="true"></canvas></div>
+      </figure>
+      <div class="card" id="xs-card" hidden></div>
+    </div>
+    <div class="legend" id="xs-legend"></div>
+  </section>
+
   <details class="towns" id="towns">
     <summary>Values at towns</summary>
     <div class="table-scroll"><table><thead><tr><th>Town</th><th>ECMWF</th><th>GFS</th></tr></thead><tbody></tbody></table></div>
@@ -86,6 +119,7 @@
     <p>Snowfall is figured at 10 inches of snow per inch of water. ECMWF's is the model's own snowfall. GFS doesn't put out snowfall in these files, so its map is an estimate: each 6-hour precipitation total times the share of those hours GFS called the precipitation type snow. Snow depth is the snow on the ground; each model starts from its own estimate of today's snowpack.</p>
     <p>Humidity is figured from each model's temperature and dew point, over liquid water. Wind is the average wind 10 m (33 ft) above the ground at that hour. Gusts aren't measured the same way: ECMWF's are the strongest gust in the hours before each time (the map says how many), GFS's are the gust at that hour, so ECMWF's tend to run higher.</p>
     <p>Precipitable water is all the water vapor over a spot, as inches of water if it all fell out. Instability (CAPE) is the energy a rising storm updraft could gain: ECMWF's is for the most unstable air at any height, GFS's for the most unstable air in the lowest 180 mb. Summer afternoons have the most.</p>
+    <p>The cross section reads each model's temperature, humidity and wind at eight pressure levels (850 to 200 mb) and at the ground along the line, blending between them. Heights in feet are approximate, from a standard atmosphere. The ground is the model's own smoothed terrain, so peaks look lower and narrow valleys vanish, and eight levels on a 25-km grid can't show mountain waves or thin inversions. Aloft, humidity is each model's own figure, not the surface map's formula. Cross sections go to hour 120; later times show hour 120.</p>
     <p>Hover or tap for values. ⌘- or Ctrl-scroll, pinch or double-click to zoom; drag to move.</p>
   </section>
 </main>

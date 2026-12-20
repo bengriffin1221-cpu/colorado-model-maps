@@ -75,7 +75,7 @@
   let M, G, GEO;                        // manifest, grid, geography
   const DATA = { ecmwf: {}, gfs: {} };  // model -> field -> Int16Array [step][row][col], a pending Promise, or "failed"
   const cache = new Map();              // "model|product|k" -> Float32Array (NaN = no data) or null
-  const state = { product: "precip", model: "both", k: 40 };
+  const state = { product: "precip", model: "both", k: 40, line: "we", xsVar: "t" };
   const view = { cx: (HOME.west + HOME.east) / 2, cy: (HOME.south + HOME.north) / 2, k: 1, W: 0, H: 0 };
   let hover = null;                     // {lon, lat, map, x, y}
   let maps = [];
@@ -326,6 +326,23 @@
     stroke(ctx, GEO.counties, "rgba(15,15,14,0.24)", 0.6);
     stroke(ctx, GEO.state, INK, 1.5);
 
+    if (M.xsect) { // the cross section's line, dashed, with its ends lettered
+      const L = lineNow(), ends = [[L.a, "A"], [L.b, "B"]];
+      if (drawing) ends.length = 0;
+      if (!drawing) {
+        ctx.save(); ctx.setLineDash([7, 5]); ctx.lineWidth = 1.8; ctx.strokeStyle = INK;
+        ctx.beginPath(); ctx.moveTo(X(L.a[0]), Y(L.a[1])); ctx.lineTo(X(L.b[0]), Y(L.b[1])); ctx.stroke(); ctx.restore();
+      }
+      if (drawing && drawing.a) ends.push([drawing.a, "A"]);
+      ctx.font = `700 10px ${MONO}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (const [[lon, lat], letter] of ends) {
+        const x = X(lon), y = Y(lat);
+        ctx.beginPath(); ctx.arc(x, y, 7.5, 0, 2 * Math.PI);
+        ctx.fillStyle = PAPER; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = INK; ctx.stroke();
+        ctx.fillStyle = INK; ctx.fillText(letter, x, y + 0.5);
+      }
+    }
+
     ctx.font = `500 10px ${MONO}`; ctx.fillStyle = "rgba(85,85,78,0.95)";
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px";
@@ -425,7 +442,7 @@
       pending = 0;
       const f = wantField; wantField = false;
       for (const m of visible()) { if (f) drawField(m); drawInk(m); }
-      if (f) text();
+      if (f) { text(); drawXS(); }
     }, 0);
   }
 
@@ -445,27 +462,31 @@
     for (const b of $$("#model button")) b.setAttribute("aria-pressed", String(b.dataset.v === state.model));
     if (hover) card();
     towns();
-    const hash = `#${state.product}/${state.model}/${M.steps[state.k]}`;
+    const hash = `#${state.product}/${state.model}/${M.steps[state.k]}${M.xsect ? `/${lineHash()}/${state.xsVar}` : ""}`;
     if (location.hash !== hash) history.replaceState(null, "", hash); // not on every pan or zoom redraw
   }
 
-  function legend() {
-    const p = PRODUCTS[state.product], dense = p.colors.length > 16; // temperature: label every 10°
+  function legendHTML(p, words) {
+    const dense = p.colors.length > 16; // the temperature scales: label the edges that are multiples of 10
     const bins = p.colors.map((c, i) => {
       const edge = p.floor ? p.breaks[i] : i === 0 ? null : p.breaks[i - 1];
       const show = edge !== null && (!dense || edge % 10 === 0);
       const thin = !dense && i % 2 === 1;
-      const label = show ? edge.toLocaleString("en-US") : "&nbsp;";
+      const label = show ? edge.toLocaleString("en-US").replace("-", "−") : "&nbsp;";
       return `<div class="lg-bin${thin ? " thin" : ""}"><i style="background:${c}"></i><span>${label}</span></div>`;
     });
-    const words = state.product === "gust" ? gustNote() : p.note;
     const note = words ? `<div class="lg-note">${words}</div>` : "";
-    $("#legend").innerHTML = `<div class="lg-title">${p.title}</div><div class="lg-row">${bins.join("")}</div>${note}`;
+    return `<div class="lg-title">${p.title}</div><div class="lg-row">${bins.join("")}</div>${note}`;
+  }
+
+  function legend() {
+    const p = PRODUCTS[state.product];
+    $("#legend").innerHTML = legendHTML(p, state.product === "gust" ? gustNote() : p.note);
   }
 
   function card() {
     const el = $("#card");
-    if (!hover) { el.hidden = true; return; }
+    if (!hover || hover.x == null) { el.hidden = true; return; } // x == null: a place hovered in the cross section
     const p = PRODUCTS[state.product], t = nearestTown(hover.lon, hover.lat, 25);
     const rows = MODELS.map(model => {
       const v = sample(frame(model, state.product, state.k), hover.lon, hover.lat);
@@ -535,7 +556,14 @@
   }
 
   function readHash() {
-    const [product, model, hour] = decodeURIComponent(location.hash.slice(1)).split("/");
+    const [product, model, hour, line, xsVar] = decodeURIComponent(location.hash.slice(1)).split("/");
+    if (LINES[line]) state.line = line;
+    else if (line) {
+      const n = line.split(",").map(Number);
+      if (n.length === 4 && n.every(Number.isFinite) && n[0] >= -111 && n[2] >= -111 && n[0] <= -100 && n[2] <= -100
+        && n[1] >= 35.5 && n[3] >= 35.5 && n[1] <= 42.5 && n[3] <= 42.5) state.line = { a: [n[0], n[1]], b: [n[2], n[3]] };
+    }
+    if (XS_VARS[xsVar]) state.xsVar = xsVar;
     if (PRODUCTS[product]) state.product = product;
     if (model === "both" || MODELS.includes(model)) state.model = model;
     const k = M.steps.indexOf(Number(hour));
@@ -552,9 +580,10 @@
     $("#play").addEventListener("click", () => play(!playing));
     $("#towns").addEventListener("toggle", towns);
     window.addEventListener("hashchange", () => { // a link to another map on this page
-      readHash(); play(false); $("#hour").value = state.k; ensure(state.product); legend(); setModel(state.model);
+      readHash(); xsGeom = null; play(false); $("#hour").value = state.k; ensure(state.product); legend(); setModel(state.model);
     });
     document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && drawing) { drawing = null; xsText(); redraw(false); return; } // stop drawing a line
       if (e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "ArrowRight") { play(false); setK(state.k + 1); e.preventDefault(); }
       else if (e.key === "ArrowLeft") { play(false); setK(state.k - 1); e.preventDefault(); }
@@ -617,7 +646,8 @@
         const wasTap = drag && !drag.moved;
         pts.delete(e.pointerId);
         if (pts.size < 2) pinch = null;
-        if (wasTap && e.type === "pointerup" && e.pointerType !== "mouse") setHover(e);
+        if (wasTap && e.type === "pointerup" && drawing) { const [x, y] = local(e); pickPoint(LON(x), LAT(y)); }
+        else if (wasTap && e.type === "pointerup" && e.pointerType !== "mouse") setHover(e);
         if (pts.size === 0) { drag = null; f.classList.remove("dragging"); }
       };
       f.addEventListener("pointerup", end);
@@ -627,6 +657,505 @@
 
     let rt = 0;
     new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { size(); redraw(true); }, 60); }).observe($("#maps"));
+  }
+
+  // ---- cross sections ----------------------------------------------------------------------------------------
+  // The section reads each model's cubes (temperature, humidity, u and v at eight pressure levels) and surface grids
+  // along a line, starts every column at the model's surface pressure with the surface values, and blends upward in
+  // log pressure through the levels that are above that model's ground. Underground levels are never used.
+
+  const LINES = {
+    we: { name: "West to east through Denver, Utah line to Kansas line", a: [-109.9, 39.74], b: [-101.2, 39.74] },
+    ns: { name: "North to south along the Front Range, Wyoming to New Mexico", a: [-105.05, 41.4], b: [-104.55, 36.6] },
+    sw: { name: "Southwest to northeast, Four Corners to Sterling", a: [-108.95, 37.05], b: [-102.9, 40.9] },
+  };
+  const XSN = 160, P_TOP = 200;                     // samples along the line; the panel's top, hPa
+  let P_BOT = 900;                                   // its bottom: 900 hPa or below the deepest ground on the line
+  const MI = 0.621371, KT = 1.943844, MPH = 2.236936;
+  const ftAt = p => 145366.45 * (1 - Math.pow(p / 1013.25, 0.190284)); // standard-atmosphere height of a pressure
+  const xsTempBreaks = [];                         // gray band -2..2 °C; cold arm in 5° bins to below -60 (jet level)
+  for (let c = -60; c <= -5; c += 5) xsTempBreaks.push(c);
+  xsTempBreaks.push(-2, 2);
+  for (let c = 5; c <= 45; c += 5) xsTempBreaks.push(c);
+  const warm10 = [0, 1, 3, 4, 5, 7, 8, 9, 11, 12].map(i => PAL.warm[i]); // the warm arm needs only ten steps
+  const XS_VARS = {
+    t: { name: "Temperature", unit: "°C", floor: false, breaks: xsTempBreaks,
+      colors: [...PAL.cold].reverse().concat([PAL.neutral], warm10), lut: [-100, 60, 0.05],
+      title: "Temperature, °C", note: "Gray is −2 to 2 °C; the bold line is 0 °C, the freezing level." },
+    r: { name: "Humidity", unit: "%", floor: false, breaks: [10, 20, 30, 40, 60, 70, 80, 90],
+      colors: [...PAL.dry].reverse().concat([PAL.neutral], PAL.wet), lut: [0, 100, 0.1],
+      title: "Relative humidity, %", note: "Aloft this is each model's own humidity, not the surface map's formula." },
+    w: { name: "Wind", unit: "mph", floor: true, breaks: [10, 20, 30, 40, 50, 60, 70, 80, 100, 120, 140, 160, 180],
+      colors: PAL.wind, lut: [0, 300, 0.1], title: "Wind speed, mph" },
+  };
+  const XS = { ecmwf: {}, gfs: {} };                // model -> field -> Int16Array or "failed"
+  let xsLoad = null, xsGeom = null, xsHover = null, drawing = null, xsPanels = [];
+
+  const lineNow = () => typeof state.line === "string" ? { key: state.line, ...LINES[state.line] }
+    : { key: "custom", name: "Your line", a: state.line.a, b: state.line.b };
+  const lineHash = () => typeof state.line === "string" ? state.line
+    : [...state.line.a, ...state.line.b].map(v => v.toFixed(2)).join(",");
+
+  function geometry() { // XSN points along the line, the distance to each (km), and the towns within 20 km of it
+    const L = lineNow(), pts = [], d = [0];
+    for (let s = 0; s < XSN; s++) {
+      const f = s / (XSN - 1);
+      pts.push([L.a[0] + (L.b[0] - L.a[0]) * f, L.a[1] + (L.b[1] - L.a[1]) * f]);
+    }
+    for (let s = 1; s < XSN; s++) d.push(d[s - 1] + km(pts[s - 1][0], pts[s - 1][1], pts[s][0], pts[s][1]));
+    const towns = [];
+    for (const t of GEO.towns) {
+      let best = -1, bd = 20;
+      for (let s = 0; s < XSN; s++) { const dd = km(t.lon, t.lat, pts[s][0], pts[s][1]); if (dd < bd) { bd = dd; best = s; } }
+      if (best >= 0) towns.push({ name: t.name, s: best, tier: t.tier });
+    }
+    towns.sort((p, q) => p.s - q.s);
+    return { ...L, pts, d, total: d[XSN - 1], towns };
+  }
+
+  function loadXS() {
+    if (xsLoad || !M.xsect) return xsLoad;
+    const X = M.xsect, n2 = G.nx * G.ny, cube = new Set(["xt", "xr", "xu", "xv"]);
+    const want = f => X.steps.length * n2 * (cube.has(f) ? X.levels.length : 1);
+    xsLoad = Promise.all(MODELS.flatMap(m => X.fields.map(f =>
+      fetch(`data/${X.files[m][f]}`)
+        .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+        .then(b => { const a = new Int16Array(b); if (a.length !== want(f)) throw new Error(`${a.length} values`); XS[m][f] = a; })
+        .catch(err => { console.warn(`${m} cross-section ${f} didn't load:`, err.message); XS[m][f] = "failed"; }))))
+      .then(() => drawXS(true));
+    drawXS(true);
+    return xsLoad;
+  }
+
+  function xsStatus(model) {
+    const have = M.xsect ? M.xsect.fields.map(f => XS[model][f]) : [];
+    if (!have.length || have.some(x => x === "failed")) return "failed";
+    return have.every(x => x instanceof Int16Array) ? "ready" : "loading";
+  }
+
+  function columns(model, kx) { // per sample: level values, surface values and profiles [ln p, value], surface first
+    const F = XS[model], X = M.xsect, nL = X.levels.length, n2 = G.nx * G.ny, ND = M.nodata;
+    const sc = f => 1 / X.scale[f];
+    return xsGeom.pts.map(([lon, lat]) => {
+      const fi = (lon - G.west) / G.res, fj = (G.north - lat) / G.res, i0 = Math.floor(fi), j0 = Math.floor(fj);
+      if (i0 < 0 || j0 < 0 || i0 >= G.nx - 1 || j0 >= G.ny - 1) return null;
+      const wx = fi - i0, wy = fj - j0, b = j0 * G.nx + i0;
+      const bil = (arr, off, s) => {
+        const p = arr[off + b], q = arr[off + b + 1], r = arr[off + b + G.nx], t = arr[off + b + G.nx + 1];
+        if (p === ND || q === ND || r === ND || t === ND) return NaN;
+        const top = p + (q - p) * wx, bot = r + (t - r) * wx;
+        return (top + (bot - top) * wy) * s;
+      };
+      const c = { t: [], r: [], u: [], v: [] };
+      for (let L = 0; L < nL; L++) {
+        const off = (kx * nL + L) * n2;
+        c.t.push(bil(F.xt, off, sc("xt"))); c.r.push(bil(F.xr, off, sc("xr")));
+        c.u.push(bil(F.xu, off, sc("xu"))); c.v.push(bil(F.xv, off, sc("xv")));
+      }
+      const o = kx * n2;
+      c.ps = bil(F.xsp, o, sc("xsp"));
+      if (!(c.ps > 0)) return null;
+      const prof = { t: [], r: [], w: [], u: [], v: [] };
+      const add = (lnp, t, r, u, v) => {
+        if (t === t) prof.t.push([lnp, t]);
+        if (r === r) prof.r.push([lnp, r]);
+        if (u === u && v === v) { prof.w.push([lnp, Math.hypot(u, v) * MPH]); prof.u.push([lnp, u]); prof.v.push([lnp, v]); }
+      };
+      const sfc = [bil(F.xt2, o, sc("xt2")), bil(F.xrh2, o, sc("xrh2")), bil(F.xu10, o, sc("xu10")), bil(F.xv10, o, sc("xv10"))];
+      add(Math.log(c.ps), ...sfc);
+      // A level just above the ground fades in over its first 30 hPa: its own value blends with the straight line
+      // from the surface to the next level up, so nothing jumps where the ground crosses 850 or 700 mb.
+      const FADE = 30, lnps = Math.log(c.ps);
+      for (let L = 0; L < nL; L++) {
+        const p = X.levels[L];
+        if (p >= c.ps - 1) continue;
+        const w = Math.min(1, (c.ps - p) / FADE), lnp = Math.log(p);
+        const own = [c.t[L], c.r[L], c.u[L], c.v[L]];
+        if (w < 1 && L + 1 < nL) {
+          const lnq = Math.log(X.levels[L + 1]), f = (lnp - lnps) / (lnq - lnps);
+          const up = [c.t[L + 1], c.r[L + 1], c.u[L + 1], c.v[L + 1]];
+          for (let i = 0; i < 4; i++) own[i] = w * own[i] + (1 - w) * (sfc[i] + (up[i] - sfc[i]) * f);
+        }
+        add(lnp, ...own);
+        c.t[L] = own[0]; c.r[L] = own[1]; c.u[L] = own[2]; c.v[L] = own[3];
+      }
+      c.prof = prof;
+      return c;
+    });
+  }
+
+  function at(prof, lnp) { // a profile's value at ln p, linear in ln p; the surface value at or below the ground
+    if (!prof || !prof.length) return NaN;
+    if (lnp >= prof[0][0]) return prof[0][1];
+    for (let i = 1; i < prof.length; i++) {
+      if (lnp >= prof[i][0]) { const [l0, v0] = prof[i - 1], [l1, v1] = prof[i]; return v0 + (v1 - v0) * (lnp - l0) / (l1 - l0); }
+    }
+    return prof[prof.length - 1][1];
+  }
+
+  function box(P) { // the plot area inside a panel, CSS px
+    const narrow = P.W < 560;
+    return { l: narrow ? 52 : 84, r: 10, t: 20, b: 42, narrow };
+  }
+  const lnTop = Math.log(P_TOP);
+  let lnBot = Math.log(P_BOT);
+
+  function sizeXS(P) {
+    const w = Math.max(260, Math.floor(P.frame.clientWidth)), h = Math.round(Math.min(380, Math.max(230, w * 0.34)));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (P.W === w && P.H === h && P.dpr === dpr) return;
+    P.W = w; P.H = h; P.dpr = dpr;
+    P.frame.style.height = `${h}px`;
+    for (const c of [P.base, P.ink]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  }
+
+  function contour(grid, nx, ny, level) { // marching squares on a grid of numbers (NaN = skip) -> segments in grid units
+    const segs = [];
+    for (let j = 0; j < ny - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const a = grid[j * nx + i], b = grid[j * nx + i + 1], c = grid[(j + 1) * nx + i + 1], d = grid[(j + 1) * nx + i];
+        if (a !== a || b !== b || c !== c || d !== d) continue;
+        const k = (a > level) | ((b > level) << 1) | ((c > level) << 2) | ((d > level) << 3);
+        if (k === 0 || k === 15) continue;
+        const e = [[i + (level - a) / (b - a), j], [i + 1, j + (level - b) / (c - b)],
+          [i + (level - d) / (c - d), j + 1], [i, j + (level - a) / (d - a)]];
+        const S = { 1: [[3, 0]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]], 5: [[3, 0], [1, 2]], 6: [[0, 2]], 7: [[3, 2]],
+          8: [[2, 3]], 9: [[0, 2]], 10: [[0, 1], [2, 3]], 11: [[1, 2]], 12: [[1, 3]], 13: [[0, 1]], 14: [[0, 3]] }[k];
+        for (const [p, q] of S) segs.push([e[p], e[q]]);
+      }
+    }
+    return segs;
+  }
+
+  function barb(ctx, x, y, u, v, L) { // a wind barb in knots, staff toward where the wind comes from, north up
+    const kt = Math.hypot(u, v) * KT;
+    ctx.beginPath();
+    if (!(kt >= 2.5)) { ctx.arc(x, y, 2.6, 0, 2 * Math.PI); ctx.stroke(); return; }
+    const dir = Math.atan2(-u, -v), dx = Math.sin(dir), dy = -Math.cos(dir), rx = -dy, ry = dx;
+    ctx.moveTo(x, y); ctx.lineTo(x + dx * L, y + dy * L);
+    let n = Math.round(kt / 5) * 5, pos = L;
+    const fl = L * 0.42, gap = L * 0.17;
+    ctx.stroke();
+    while (n >= 50) {
+      ctx.beginPath();
+      ctx.moveTo(x + dx * pos, y + dy * pos);
+      ctx.lineTo(x + dx * (pos - gap * 0.4) + rx * fl, y + dy * (pos - gap * 0.4) + ry * fl);
+      ctx.lineTo(x + dx * (pos - gap * 1.4), y + dy * (pos - gap * 1.4));
+      ctx.closePath(); ctx.fill();
+      pos -= gap * 1.7; n -= 50;
+    }
+    ctx.beginPath();
+    while (n >= 10) {
+      ctx.moveTo(x + dx * pos, y + dy * pos); ctx.lineTo(x + dx * (pos + gap * 0.8) + rx * fl, y + dy * (pos + gap * 0.8) + ry * fl);
+      pos -= gap; n -= 10;
+    }
+    if (n >= 5) {
+      if (pos === L) pos -= gap;
+      ctx.moveTo(x + dx * pos, y + dy * pos); ctx.lineTo(x + dx * (pos + gap * 0.4) + rx * fl * 0.5, y + dy * (pos + gap * 0.4) + ry * fl * 0.5);
+    }
+    ctx.stroke();
+  }
+
+  const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  const fromDir = (u, v) => COMPASS[Math.round((((Math.atan2(-u, -v) * 180 / Math.PI) + 360) % 360) / 22.5) % 16];
+
+  function place(s) { // a sample in words: a town within 30 km, else miles from A
+    const [lon, lat] = xsGeom.pts[Math.round(s)];
+    const t = nearestTown(lon, lat, 30);
+    return t ? `near ${t.name}` : `${Math.round(xsGeom.d[Math.round(s)] * MI)} mi from A`;
+  }
+
+  function xsCaption(P, st, inRange) {
+    if (st === "loading") return "loading…";
+    if (st === "failed") return "this cross section didn't load";
+    const cols = P.cols, v = state.xsVar, X = M.xsect;
+    if (v === "t") { // the freezing level: the top of the highest above-freezing layer in each column (snow melts below it)
+      let lo = Infinity, hi = -Infinity, allBelow = 0;
+      for (const c of cols) {
+        if (!c || !c.prof.t.length) continue;
+        const pr = c.prof.t;
+        let i = pr.length - 1;
+        while (i >= 0 && pr[i][1] <= 0) i--;
+        if (i < 0) { allBelow++; continue; }
+        if (i === pr.length - 1) continue;
+        const [l0, t0] = pr[i], [l1, t1] = pr[i + 1], ft = ftAt(Math.exp(l0 + (l1 - l0) * t0 / (t0 - t1)));
+        lo = Math.min(lo, ft); hi = Math.max(hi, ft);
+      }
+      const k = x => (Math.round(x / 100) * 100).toLocaleString("en-US");
+      if (hi < 0) return allBelow ? "below freezing from the ground up" : "above freezing to 200 mb";
+      return (allBelow ? "below freezing top to bottom in places; " : "") + `freezing level about ${k(lo)}${hi - lo > 200 ? `–${k(hi)}` : ""} ft`;
+    }
+    let best = -Infinity, bs = 0, bl = 0, low = Infinity, ls = 0, ll = 0;
+    cols.forEach((c, s) => {
+      if (!c) return;
+      X.levels.forEach((p, L) => {
+        if (p >= c.ps - 1) return;
+        const val = v === "w" ? Math.hypot(c.u[L], c.v[L]) * MPH : c.r[L];
+        if (val > best) { best = val; bs = s; bl = p; }
+        if (val < low) { low = val; ls = s; ll = p; }
+      });
+    });
+    if (best === -Infinity) return "no data";
+    return v === "w" ? `strongest ${Math.round(best)} mph at ${bl} mb · ${place(bs)}`  // humidity: the dry layer says more
+      : `driest ${Math.round(low)}% at ${ll} mb · ${place(ls)}; most humid ${Math.round(best)}% at ${bl} mb`;
+  }
+
+  function paintXS(P, st, inRange) {
+    const ctx = P.base.getContext("2d"), dpr = P.dpr, B = box(P), V = XS_VARS[state.xsVar];
+    const pw = P.W - B.l - B.r, ph = P.H - B.t - B.b;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, P.base.width, P.base.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const yOf = p => B.t + (Math.log(p) - lnTop) / (lnBot - lnTop) * ph;
+    const xOf = s => B.l + s / (XSN - 1) * pw;
+    const cols = P.cols;
+
+    if (cols) { // shading, one pixel at a time
+      const W = Math.round(pw * dpr), H = Math.round(ph * dpr);
+      const img = ctx.createImageData(W, H), px = new Uint32Array(img.data.buffer);
+      const lut = V.lutArr, lo = V.lutLo, inv = V.lutInv, top = V.lutMax, key = state.xsVar;
+      const lnRow = new Float64Array(H);
+      for (let y = 0; y < H; y++) lnRow[y] = lnTop + (y + 0.5) / H * (lnBot - lnTop);
+      for (let x = 0; x < W; x++) {
+        const s = (x + 0.5) / W * (XSN - 1), s0 = Math.min(XSN - 2, Math.floor(s)), f = s - s0;
+        const c0 = cols[s0], c1 = cols[s0 + 1];
+        if (!c0 || !c1) continue;
+        const lnps = Math.log(c0.ps * (1 - f) + c1.ps * f);
+        for (let y = 0; y < H; y++) {
+          const lnp = lnRow[y];
+          if (lnp > lnps) break; // the ground: painted below
+          const val = at(c0.prof[key], lnp) * (1 - f) + at(c1.prof[key], lnp) * f;
+          if (val !== val) continue;
+          let idx = ((val - lo) * inv + 0.5) | 0;
+          if (idx < 0) idx = 0; else if (idx > top) idx = top;
+          px[y * W + x] = lut[idx];
+        }
+      }
+      ctx.putImageData(img, Math.round(B.l * dpr), Math.round(B.t * dpr));
+    }
+
+    // level lines and labels
+    ctx.font = `400 ${B.narrow ? 9.5 : 10.5}px ${MONO}`; ctx.textBaseline = "middle"; ctx.textAlign = "right";
+    for (const p of M.xsect.levels) {
+      const y = yOf(p);
+      ctx.strokeStyle = "rgba(15,15,14,0.10)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(B.l, y); ctx.lineTo(B.l + pw, y); ctx.stroke();
+      ctx.fillStyle = INK; ctx.fillText(B.narrow ? `${p}` : `${p} mb`, B.l - 6, y - 5.5);
+      ctx.fillStyle = "rgba(85,85,78,0.95)";
+      const ft = ftAt(p);
+      ctx.fillText(B.narrow ? `${Math.round(ft / 1000)}k ft` : `${(Math.round(ft / 100) * 100).toLocaleString("en-US")} ft`, B.l - 6, y + 5.5);
+    }
+
+    if (cols) {
+      // contours on a grid: potential temperature every 4 K (thin) and 0 °C (bold)
+      const NR = 64, th = new Float32Array(XSN * NR), tc = new Float32Array(XSN * NR);
+      for (let j = 0; j < NR; j++) {
+        const lnp = lnTop + j / (NR - 1) * (lnBot - lnTop), p = Math.exp(lnp);
+        for (let s = 0; s < XSN; s++) {
+          const c = cols[s], t = c && lnp <= Math.log(c.ps) ? at(c.prof.t, lnp) : NaN;
+          tc[j * XSN + s] = t;
+          th[j * XSN + s] = (t + 273.15) * Math.pow(1000 / p, 0.2857);
+        }
+      }
+      const toPx = ([gx, gy]) => [xOf(gx), B.t + gy / (NR - 1) * ph];
+      const stroke = (segs, color, width) => {
+        ctx.beginPath();
+        for (const [a, b] of segs) { const [x0, y0] = toPx(a), [x1, y1] = toPx(b); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
+        ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round"; ctx.stroke();
+      };
+      let tmin = Infinity, tmax = -Infinity;
+      for (const v of th) if (v === v) { tmin = Math.min(tmin, v); tmax = Math.max(tmax, v); }
+      const segs = [];
+      for (let lev = Math.ceil(tmin / 4) * 4; lev <= tmax; lev += 4) segs.push(...contour(th, XSN, NR, lev));
+      stroke(segs, "rgba(15,15,14,0.30)", 0.8);
+      stroke(contour(tc, XSN, NR, 0), INK, 1.8);
+
+      // the ground
+      ctx.beginPath(); ctx.moveTo(B.l, B.t + ph);
+      cols.forEach((c, s) => { if (c) ctx.lineTo(xOf(s), Math.min(B.t + ph, yOf(c.ps))); });
+      ctx.lineTo(B.l + pw, B.t + ph); ctx.closePath();
+      ctx.fillStyle = "#3d362e"; ctx.fill();
+
+      // wind barbs: nine columns, every level above the ground
+      ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.lineWidth = 1.1; ctx.lineCap = "round";
+      const L = B.narrow ? 13 : 17;
+      for (let i = 1; i <= 9; i++) {
+        const s = Math.round(i / 10 * (XSN - 1)), c = cols[s];
+        if (!c) continue;
+        M.xsect.levels.forEach((p, k) => { if (p < c.ps - 15 && c.u[k] === c.u[k]) barb(ctx, xOf(s), yOf(p), c.u[k], c.v[k], L); });
+      }
+    } else {
+      ctx.fillStyle = "rgba(85,85,78,0.95)"; ctx.font = `500 13px ${MONO}`; ctx.textAlign = "center";
+      ctx.fillText(xsCaption(P, st, inRange), B.l + pw / 2, B.t + ph / 2);
+    }
+
+    // frame, distance axis, towns, A and B
+    ctx.strokeStyle = "rgba(15,15,14,0.55)"; ctx.lineWidth = 1; ctx.strokeRect(B.l, B.t, pw, ph);
+    const miles = xsGeom.total * MI, every = miles > 400 ? 100 : miles > 160 ? 50 : 25;
+    ctx.font = `400 ${B.narrow ? 9.5 : 10.5}px ${MONO}`; ctx.textBaseline = "top"; ctx.fillStyle = "rgba(85,85,78,0.95)";
+    for (let m = 0; m <= miles; m += every) {
+      let s = 0;
+      while (s < XSN - 1 && xsGeom.d[s + 1] * MI < m) s++;
+      const f = s < XSN - 1 ? (m / MI - xsGeom.d[s]) / (xsGeom.d[s + 1] - xsGeom.d[s] || 1) : 0, x = xOf(s + f);
+      ctx.strokeStyle = "rgba(15,15,14,0.55)"; ctx.beginPath(); ctx.moveTo(x, B.t + ph); ctx.lineTo(x, B.t + ph + 4); ctx.stroke();
+      ctx.textAlign = m === 0 ? "left" : "center";
+      if (m > 0 && x > B.l + pw - 24) continue;
+      ctx.fillText(m === 0 ? "0 mi" : `${m}`, x, B.t + ph + 22);
+    }
+    ctx.font = `600 ${B.narrow ? 10.5 : 11.5}px ${DISPLAY}`; ctx.fillStyle = INK;
+    let right = -Infinity;
+    for (const t of xsGeom.towns) {
+      if (B.narrow && t.tier > 1) continue;
+      const x = xOf(t.s), w = ctx.measureText(t.name).width;
+      if (x - w / 2 < right + 8 || x - w / 2 < B.l || x + w / 2 > B.l + pw) continue;
+      ctx.textAlign = "center"; ctx.fillText(t.name, x, B.t + ph + 6);
+      right = x + w / 2;
+    }
+    ctx.font = `700 12px ${MONO}`; ctx.textBaseline = "top"; ctx.lineWidth = 3; ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(242,242,238,0.9)"; ctx.fillStyle = INK;
+    for (const [letter, x, align] of [["A", B.l + 5, "left"], ["B", B.l + pw - 5, "right"]]) {
+      ctx.textAlign = align; ctx.strokeText(letter, x, B.t + 4); ctx.fillText(letter, x, B.t + 4);
+    }
+    P.base.setAttribute("aria-label", `${M.models[P.model].name} cross section, ${V.name.toLowerCase()}, ${lineNow().name}: ${xsCaption(P, st, inRange)}`);
+  }
+
+  function drawXSInk() {
+    for (const P of xsPanels) {
+      if (P.el.hidden || !P.W) continue;
+      const ctx = P.ink.getContext("2d"), B = box(P), pw = P.W - B.l - B.r, ph = P.H - B.t - B.b;
+      ctx.setTransform(P.dpr, 0, 0, P.dpr, 0, 0);
+      ctx.clearRect(0, 0, P.W, P.H);
+      if (!xsHover) continue;
+      const x = B.l + xsHover.s / (XSN - 1) * pw, y = B.t + (Math.log(xsHover.p) - lnTop) / (lnBot - lnTop) * ph;
+      ctx.strokeStyle = PAPER; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, B.t); ctx.lineTo(x, B.t + ph); ctx.stroke();
+      ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.stroke();
+      if (xsHover.panel === P) { ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 2 * Math.PI); ctx.fillStyle = INK; ctx.fill(); }
+    }
+  }
+
+  function xsCard() {
+    const el = $("#xs-card");
+    if (!xsHover) { el.hidden = true; return; }
+    const { s, p } = xsHover, s0 = Math.min(XSN - 2, Math.floor(s)), f = s - s0, lnp = Math.log(p);
+    const rows = MODELS.map(m => {
+      const P = xsPanels.find(q => q.model === m), cols = P && P.cols;
+      const c0 = cols && cols[s0], c1 = cols && cols[s0 + 1];
+      const name = M.models[m].name, on = state.model === "both" || state.model === m;
+      if (!c0 || !c1) return `<div class="row${on ? " on" : ""}"><span>${name}</span><b>–</b></div>`;
+      const ps = c0.ps * (1 - f) + c1.ps * f;
+      if (p > ps) return `<div class="row${on ? " on" : ""}"><span>${name}</span><b>under its ground</b></div>`;
+      const mix = key => at(c0.prof[key], lnp) * (1 - f) + at(c1.prof[key], lnp) * f;
+      const t = mix("t"), r = mix("r"), u = mix("u"), v = mix("v"), spd = Math.hypot(u, v) * MPH;
+      const theta = (t + 273.15) * Math.pow(1000 / p, 0.2857);
+      return `<div class="row${on ? " on" : ""}"><span>${name}</span><b>${Math.round(t)} °C (${Math.round(t * 9 / 5 + 32)}°F)</b></div>`
+        + `<div class="row${on ? " on" : ""}"><span></span><b>${Math.round(r)}% · ${fromDir(u, v)} ${Math.round(spd)} mph · θ ${Math.round(theta)} K</b></div>`;
+    }).join("");
+    const [lon, lat] = xsGeom.pts[Math.round(s)], t = nearestTown(lon, lat, 25);
+    el.innerHTML = `<div class="place">${Math.round(p)} mb · about ${(Math.round(ftAt(p) / 100) * 100).toLocaleString("en-US")} ft</div>`
+      + `<div class="where">${Math.round(xsGeom.d[Math.round(s)] * MI)} mi from A${t ? ` · near ${t.name}` : ""}</div>${rows}`;
+    el.hidden = false;
+    const boxR = $("#xs-panels").getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    let x = xsHover.cx - boxR.left + 16, y = xsHover.cy - boxR.top + 16;
+    if (x + w > boxR.width) x = xsHover.cx - boxR.left - w - 16;
+    if (y + h > boxR.height) y = xsHover.cy - boxR.top - h - 16;
+    el.style.left = `${Math.max(0, x)}px`; el.style.top = `${Math.max(0, y)}px`;
+  }
+
+  function xsText() {
+    const L = lineNow();
+    for (const b of $$("#xs-line button")) b.setAttribute("aria-pressed", String(drawing ? b.dataset.v === "draw" : b.dataset.v === L.key || (L.key === "custom" && b.dataset.v === "draw")));
+    for (const b of $$("#xs-var button")) b.setAttribute("aria-pressed", String(b.dataset.v === state.xsVar));
+    if (xsGeom) $("#xs-name").textContent = `${L.name} · ${Math.round(xsGeom.total * MI)} mi`;
+    const hint = $("#draw-hint");
+    hint.hidden = !drawing;
+    if (drawing) hint.textContent = drawing.a ? "Now click where the line ends." : "Drawing a cross section: click where the line starts, on either map.";
+    const V = XS_VARS[state.xsVar];
+    $("#xs-legend").innerHTML = legendHTML(V, `${V.note ? `${V.note} ` : ""}Barbs show wind in knots (half line 5, line 10, flag 50), north up as on a map. Thin lines: potential temperature every 4 K. Dark: the model's ground.`);
+  }
+
+  let xsSeen = false, xsDrawn = "";
+  function drawXS(force) {
+    if (!M.xsect || !xsPanels.length) return;
+    xsGeom = xsGeom || geometry();
+    const n = M.xsect.steps.length, kx = Math.min(state.k, n - 1), late = state.k >= n; // past hour 120: the last one
+    const key = [kx, late, state.model, lineHash(), state.xsVar, ...MODELS.map(xsStatus),
+      ...xsPanels.map(P => P.frame.clientWidth)].join("|");
+    xsText();
+    if (!force && (!xsSeen || key === xsDrawn)) return; // off screen, or nothing it shows has changed
+    xsDrawn = key;
+    const t0 = performance.now();
+    for (const P of xsPanels) {
+      P.el.hidden = !(state.model === "both" || state.model === P.model);
+      const st = xsStatus(P.model);
+      P.cols = st === "ready" ? columns(P.model, kx) : null; // a hidden model too: the hover card shows both
+    }
+    let deepest = 0;
+    for (const P of xsPanels) for (const c of P.cols || []) if (c) deepest = Math.max(deepest, c.ps);
+    P_BOT = Math.max(900, Math.ceil((deepest + 8) / 10) * 10); lnBot = Math.log(P_BOT);
+    for (const P of xsPanels) {
+      if (P.el.hidden) continue;
+      const st = xsStatus(P.model);
+      sizeXS(P);
+      paintXS(P, st, true);
+      P.cap.textContent = (late && st === "ready" ? `hour ${M.xsect.steps[n - 1]}, the last cross section · ` : "")
+        + xsCaption(P, st, true);
+    }
+    xsMs = performance.now() - t0;
+    drawXSInk();
+    if (xsHover) xsCard();
+  }
+  let xsMs = 0;
+
+  function setLine(v) {
+    if (v === "draw") {
+      drawing = { a: null };
+      xsText(); redraw(false);
+      setTimeout(() => $("#maps").scrollIntoView({ block: "center" }), 0); // instant: a smooth scroll got cut short
+      return;
+    }
+    drawing = null; state.line = v; xsGeom = null;
+    loadXS(); drawXS(); redraw(false); text();
+  }
+
+  function pickPoint(lon, lat) {
+    if (!drawing.a) { drawing.a = [lon, lat]; xsText(); redraw(false); return; }
+    const a = drawing.a;
+    if (km(a[0], a[1], lon, lat) < 32) { $("#draw-hint").textContent = "Pick an end at least 20 miles from the start."; return; }
+    drawing = null;
+    state.line = { a: a.map(v => +v.toFixed(2)), b: [lon, lat].map(v => +v.toFixed(2)) };
+    xsGeom = null;
+    loadXS(); drawXS(); redraw(false); text();
+    setTimeout(() => $("#xs").scrollIntoView({ block: "start" }), 0);
+  }
+
+  function wireXS() {
+    xsPanels = $$(".xs-panel").map(el => ({ el, model: el.dataset.model, frame: $(".xs-frame", el), base: $(".xs-base", el),
+      ink: $(".xs-ink", el), cap: $(".xs-cap", el), W: 0, H: 0 }));
+    Object.values(XS_VARS).forEach(buildLut);
+    for (const b of $$("#xs-line button")) b.addEventListener("click", () => setLine(b.dataset.v));
+    for (const b of $$("#xs-var button")) b.addEventListener("click", () => { state.xsVar = b.dataset.v; loadXS(); drawXS(); text(); });
+    for (const P of xsPanels) {
+      const move = e => {
+        const r = P.frame.getBoundingClientRect(), B = box(P), x = e.clientX - r.left, y = e.clientY - r.top;
+        const pw = P.W - B.l - B.r, ph = P.H - B.t - B.b;
+        if (x < B.l || x > B.l + pw || y < B.t || y > B.t + ph || !xsGeom) { leave(); return; }
+        const s = (x - B.l) / pw * (XSN - 1), p = Math.exp(lnTop + (y - B.t) / ph * (lnBot - lnTop));
+        xsHover = { s, p, cx: e.clientX, cy: e.clientY, panel: P };
+        const [lon, lat] = xsGeom.pts[Math.round(s)];
+        hover = { lon, lat, x: null, y: null }; // the place on the maps too
+        drawXSInk(); xsCard(); redraw(false);
+      };
+      const leave = () => { if (!xsHover) return; xsHover = null; hover = null; drawXSInk(); xsCard(); redraw(false); };
+      P.frame.addEventListener("pointermove", e => { if (e.pointerType === "mouse") move(e); });
+      P.frame.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") move(e); });
+      P.frame.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") leave(); });
+    }
+    new IntersectionObserver(es => {
+      xsSeen = es.some(e => e.isIntersecting);
+      if (xsSeen) { loadXS(); drawXS(); }
+    }, { rootMargin: "400px" }).observe($("#xs"));
+    let rt = 0;
+    new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => drawXS(), 80); }).observe($("#xs-panels"));
   }
 
   // ---- start -------------------------------------------------------------------------------------------------
@@ -653,6 +1182,7 @@
 
     readHash();
     wire();
+    if (M.xsect) wireXS(); else $("#xs").hidden = true;
     $("#hour").value = state.k;
     ensure(state.product);
     legend();

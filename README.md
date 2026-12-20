@@ -7,6 +7,11 @@ ECMWF and GFS forecasts for Colorado, side by side, every 6 hours out to 10 days
 - **Wind:** wind, gusts
 - **Sky:** cloud cover, precipitable water, instability (CAPE)
 
+Below the maps is a **cross section**: a slice of the air along a line, from the ground to 200 mb (about
+39,000 ft). It can be shaded by temperature, humidity or wind speed, with wind barbs, potential-temperature lines
+and the freezing level drawn over it, for the first 120 hours. There are three named lines, or you can draw your own
+on the map.
+
 `web/` is a static page that can sit on any host.
 
 ```
@@ -16,12 +21,19 @@ python3 serve.py     # preview at http://localhost:8041
 
 ## Files
 
-- `fetch.py` finds the newest run and downloads only the fields the maps use: byte ranges from each file's index,
-  about 535 MB per run (208 MB ECMWF, 327 MB GFS, measured 2026-12-10), with nothing kept on disk. It crops to
+- `fetch.py` finds the newest run and downloads only the fields the page uses: byte ranges from each file's index,
+  about 1.36 GB per run (517 MB ECMWF, 842 MB GFS, measured 2026-12-19; 535 MB before cross sections), with
+  nothing kept on disk. It crops to
   35.5–42.5° N, 111–100° W, converts units and writes `web/data/<model>-<run>-<field>.bin` (ten fields per model,
   about 107 KB each). `web/data/manifest.json` is written last.
   - Precipitation, snowfall and temperature must be complete, or the update stops and the page keeps its last run.
   - Any other field that's missing at a step is written as no data for that step.
+  - Cross sections add, for hours 0–120 every 6 h, temperature, humidity and the u and v wind at 850, 700, 600,
+    500, 400, 300, 250 and 200 mb, plus surface pressure, about 840 MB more per run. They're stored as cubes
+    `<model>-<run>-xt.bin` etc. ([step][level][row][col], about 0.44 MB each) and surface grids; the page loads
+    them when the section comes into view.
+  - Every request retries for about a minute on connection errors (before 2026-12-19, 6 of 157 hourly runs had
+    failed on one "connection reset by peer").
 - `build_geo.py --src FOLDER` writes `web/data/geo.json` (county lines, state lines, towns, each grid point's
   county). Run it once; it reads Census county and municipality shapes from FOLDER and Natural Earth state lines.
 - `palette.py` writes `web/palette.js`, the color ramps. Each ramp is one hue, with lightness steps matched to one
@@ -76,6 +88,20 @@ python3 serve.py     # preview at http://localhost:8041
 - The page leaves a block of no-data cells clear, with a dash in the hover card and town table. A map file that
   fails to load says so for that model only; the other model and the other maps keep working.
 
+2026-12-19, 12z run, cross sections:
+
+- All ten map files per model are byte-identical to what the live page published for the same run, so the
+  fetcher's rewrite changed nothing there.
+- Ten upper-air messages (both models; temperature, humidity, u, v at four levels; surface pressure) match the
+  cfgrib decode.
+- Open-Meteo's copies of the same runs (`ecmwf_ifs025`, `ncep_gfs025`) at 700, 500 and 250 mb, at Denver, Grand
+  Junction and Lamar, every 6 hours to hour 120: temperature within 0.3 °C, humidity within 1.3%, wind within
+  0.27 m/s, for both models. ECMWF surface pressure is within 5.4 hPa.
+- On the west–east line through Denver the ground falls from 670 mb at 105.75° W (the Divide) to 812 mb in the west
+  and 885 mb on the plains, and temperature falls with height.
+- The page's hover values at 500 mb, 291 mi along that line equal the same sample computed in Python, for both
+  models.
+
 ## Updating and hosting
 
 `.github/workflows/update.yml` runs on GitHub every hour at :40.
@@ -84,6 +110,9 @@ python3 serve.py     # preview at http://localhost:8041
   after 00z and 12z, so around 12:35 AM and 12:35 PM Mountain), it runs `fetch.py` and publishes `web/` to GitHub
   Pages. Otherwise it stops in seconds.
 - A push to `main` or the "Run workflow" button publishes right away.
+- Before cross sections, a publishing run took 1.5–7.5 minutes (Dec 14–19), almost all of it ECMWF's 210 MB
+  (229–382 s from GitHub that week). Cross sections add about 2.5 times the ECMWF bytes, so expect roughly 10–15
+  minutes more. The job stops after 90 minutes.
 - The forecast data is never committed (see `.gitignore`).
 - GitHub turns off scheduled workflows in a public repository after 60 days without a commit, so the workflow makes
   an empty commit when the last one is 45 days old.

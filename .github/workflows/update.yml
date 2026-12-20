@@ -17,6 +17,7 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
+    timeout-minutes: 90  # ECMWF's server can slow to ~1 MB/s; a stuck run ends and the next hour tries again
     permissions:
       contents: write    # only for the keep-alive commit at the end
       pages: write
