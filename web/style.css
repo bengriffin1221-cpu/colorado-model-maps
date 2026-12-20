@@ -45,6 +45,7 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; 
          display: inline-flex; align-items: center; gap: 10px; }
 .brand::before { content: ""; width: 12px; height: 12px; background: var(--gold); flex: none; }
 .mast-note { font: 500 12px var(--mono); color: var(--paper-ink-2); letter-spacing: .06em; }
+@media (max-width: 520px) { .mast-note { display: none; } } /* the model buttons name them */
 
 h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1; letter-spacing: -0.03em; font-weight: 650; margin: 40px 0 12px; }
 .lede { font-size: 18px; line-height: 1.45; color: var(--ink-2); margin: 0 0 24px; max-width: 64ch; }
@@ -53,13 +54,14 @@ h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1; letter-spacing: -0.03em;
 .products { display: flex; flex-wrap: wrap; gap: 12px 18px; margin-bottom: 14px; }
 .pgroup { display: flex; flex-direction: column; gap: 5px; min-width: 0; max-width: 100%; }
 .plabel { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
-.controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 12px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; margin-bottom: 12px; }
 .switch { display: inline-flex; border: 1px solid var(--ink); max-width: 100%; }
 .switch button { font: 500 13px var(--mono); padding: 8px 12px; background: transparent; color: var(--ink);
                  border: 0; border-left: 1px solid var(--ink); cursor: pointer; white-space: nowrap; }
 .switch button:first-child { border-left: 0; }
 .switch button[aria-pressed="true"] { background: var(--ink); color: var(--paper-ink); }
-.switch button:not([aria-pressed="true"]):hover { background: var(--bg-2); }
+.switch button:not([aria-pressed="true"]):not(:disabled):hover { background: var(--bg-2); }
+.switch button:disabled { color: var(--paper-ink-2); cursor: not-allowed; }
 button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 .short { display: none; }
 @media (max-width: 600px) {
@@ -86,6 +88,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .map-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; border-top: 2px solid var(--ink); padding: 8px 0; }
 .map-name { font-weight: 650; font-size: 19px; letter-spacing: -0.01em; }
 .map-cap { font: 400 12.5px var(--mono); color: var(--ink-2); }
+.maps.two .map-cap { flex-basis: 100%; } /* side by side: captions on their own line, so the two maps line up */
 .tag { font: 500 11px var(--mono); background: var(--gold); color: var(--ink); padding: 1px 6px; }
 .tag[hidden] { display: none; }
 .frame { position: relative; border: 1px solid var(--rule); background: var(--bg); touch-action: pan-y;

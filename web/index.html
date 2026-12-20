@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Colorado forecast maps</title>
-<meta name="description" content="ECMWF and GFS forecasts for Colorado side by side: precipitation, snow, temperature, dew point, humidity, wind, gusts, clouds, moisture and instability every 6 hours for 10 days.">
+<meta name="description" content="ECMWF, GFS, HRRR and RRFS forecasts for Colorado side by side: precipitation, snow, temperature, dew point, humidity, wind, gusts, clouds, moisture and instability every 6 hours, out to 10 days.">
 <link rel="preload" href="fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/ibm-plex-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="mast"><div class="wrap"><a class="brand" href="./">Colorado forecast maps</a><span class="mast-note">ECMWF · GFS</span></div></header>
+<header class="mast"><div class="wrap"><a class="brand" href="./">Colorado forecast maps</a><span class="mast-note">ECMWF · GFS · HRRR · RRFS</span></div></header>
 
 <main class="wrap">
   <h1>Forecast maps</h1>
@@ -40,11 +40,13 @@
   </div>
 
   <div class="controls">
-    <div class="switch" role="group" aria-label="Model" id="model">
+    <div class="pgroup"><span class="plabel">Models · pick one or two</span>
+    <div class="switch" role="group" aria-label="Models, one or two" id="model">
       <button type="button" data-v="ecmwf">ECMWF</button>
       <button type="button" data-v="gfs">GFS</button>
-      <button type="button" data-v="both">Both</button>
-    </div>
+      <button type="button" data-v="hrrr">HRRR</button>
+      <button type="button" data-v="rrfs">RRFS</button>
+    </div></div>
     <div class="zoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="home" class="home">Whole map</button></div>
   </div>
 
@@ -57,15 +59,15 @@
   </div>
 
   <div class="maps" id="maps">
-    <figure class="map" data-model="ecmwf">
-      <figcaption class="map-head"><span class="map-name">ECMWF</span><span class="tag" hidden>estimate</span><span class="map-cap"></span></figcaption>
+    <figure class="map">
+      <figcaption class="map-head"><span class="map-name"></span><span class="tag" hidden>estimate</span><span class="map-cap"></span></figcaption>
       <div class="frame">
         <canvas class="field" aria-hidden="true"></canvas>
         <canvas class="ink" role="img"></canvas>
       </div>
     </figure>
-    <figure class="map" data-model="gfs">
-      <figcaption class="map-head"><span class="map-name">GFS</span><span class="tag" hidden>estimate</span><span class="map-cap"></span></figcaption>
+    <figure class="map" hidden>
+      <figcaption class="map-head"><span class="map-name"></span><span class="tag" hidden>estimate</span><span class="map-cap"></span></figcaption>
       <div class="frame">
         <canvas class="field" aria-hidden="true"></canvas>
         <canvas class="ink" role="img"></canvas>
@@ -78,7 +80,7 @@
 
   <section class="xs" id="xs" aria-labelledby="xs-h">
     <h2 id="xs-h">Cross section</h2>
-    <p class="xs-lede">A slice through the air above the dashed line on the maps, from the ground up to about 39,000 ft.</p>
+    <p class="xs-lede">A slice through the air above the dashed line on the maps, from the ground up to about 39,000 ft, from ECMWF and GFS.</p>
     <div class="products">
       <div class="pgroup"><span class="plabel">Line</span><div class="switch" id="xs-line">
         <button type="button" data-v="we"><span class="long">West–east</span><span class="short">W–E</span></button>
@@ -114,19 +116,19 @@
 
   <section class="how">
     <h2>How this works</h2>
-    <p>Both maps come from the same run of each model: the newest 00z or 12z run that both have finished, every 6 hours out to 10 days. Times are Mountain Time.</p>
-    <p>The models' grids are 0.25° (about 25 km) apart, so single peaks and valleys are smoothed over; the map blends between grid points.</p>
-    <p>Snowfall is figured at 10 inches of snow per inch of water. ECMWF's is the model's own snowfall. GFS doesn't put out snowfall in these files, so its map is an estimate: each 6-hour precipitation total times the share of those hours GFS called the precipitation type snow. Snow depth is the snow on the ground; each model starts from its own estimate of today's snowpack.</p>
-    <p>Humidity is figured from each model's temperature and dew point, over liquid water. Wind is the average wind 10 m (33 ft) above the ground at that hour. Gusts aren't measured the same way: ECMWF's are the strongest gust in the hours before each time (the map says how many), GFS's are the gust at that hour, so ECMWF's tend to run higher.</p>
-    <p>Precipitable water is all the water vapor over a spot, as inches of water if it all fell out. Instability (CAPE) is the energy a rising storm updraft could gain: ECMWF's is for the most unstable air at any height, GFS's for the most unstable air in the lowest 180 mb. Summer afternoons have the most.</p>
-    <p>The cross section reads each model's temperature, humidity and wind at eight pressure levels (850 to 200 mb) and at the ground along the line, blending between them. Heights in feet are approximate, from a standard atmosphere. The ground is the model's own smoothed terrain, so peaks look lower and narrow valleys vanish, and eight levels on a 25-km grid can't show mountain waves or thin inversions. Aloft, humidity is each model's own figure, not the surface map's formula. Cross sections go to hour 120; later times show hour 120.</p>
+    <p>The maps come from the same hour's run of each model: the newest 00z or 12z run that ECMWF and GFS have both finished, every 6 hours. ECMWF and GFS go out 10 days, RRFS 84 hours and HRRR 48. Pick one or two models to show side by side; past a model's last hour its map says so. Times are Mountain Time.</p>
+    <p>ECMWF's and GFS's grids are 0.25° (about 25 km) apart, so single peaks and valleys are smoothed over. HRRR and RRFS, NOAA's short-range models, have grids 3 km apart and show the mountains in far more detail; here they are blended onto a latitude–longitude grid about 3 km apart. Every map blends between grid points.</p>
+    <p>Snowfall is figured at 10 inches of snow per inch of water. ECMWF's, HRRR's and RRFS's are each model's own snowfall; RRFS's sometimes adds up to more water than its own total precipitation, so here it's held to that total. GFS doesn't put out snowfall in these files, so its map is an estimate: each 6-hour precipitation total times the share of those hours GFS called the precipitation type snow. Snow depth is the snow on the ground; each model starts from its own estimate of today's snowpack.</p>
+    <p>Humidity is figured from each model's temperature and dew point, over liquid water. HRRR also publishes a humidity figure of its own that runs several points lower than its dew point implies; its dew point agrees with its own measure of the air's moisture, so these maps follow the dew point. Wind is the average wind 10 m (33 ft) above the ground at that hour. Gusts aren't measured the same way: ECMWF's are the strongest gust in the hours before each time (the map says how many); GFS's, HRRR's and RRFS's are the gust at that hour, so ECMWF's tend to run higher.</p>
+    <p>Precipitable water is all the water vapor over a spot, as inches of water if it all fell out. Instability (CAPE) is the energy a rising storm updraft could gain: ECMWF's is for the most unstable air at any height; GFS's, HRRR's and RRFS's for the most unstable air in the lowest 180 mb. Summer afternoons have the most.</p>
+    <p>The cross section reads ECMWF's and GFS's temperature, humidity and wind at eight pressure levels (850 to 200 mb) and at the ground along the line, blending between them; HRRR and RRFS aren't in it. Heights in feet are approximate, from a standard atmosphere. The ground is the model's own smoothed terrain, so peaks look lower and narrow valleys vanish, and eight levels on a 25-km grid can't show mountain waves or thin inversions. Aloft, humidity is each model's own figure, not the surface map's formula. Cross sections go to hour 120; later times show hour 120.</p>
     <p>Hover or tap for values. ⌘- or Ctrl-scroll, pinch or double-click to zoom; drag to move.</p>
   </section>
 </main>
 
 <footer class="foot"><div class="wrap">
   <p>ECMWF IFS forecast data, accessed from <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data">ECMWF’s open data portal</a>, © European Centre for Medium-Range Weather Forecasts (ECMWF), <span id="year">2026</span>. Licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Cropped to the area around Colorado, converted to inches and °F, with snowfall at 10:1.</p>
-  <p>GFS forecast data from NOAA’s National Centers for Environmental Prediction, via the <a href="https://registry.opendata.aws/noaa-gfs-bdp-pds/">NOAA Open Data Dissemination program</a>. County and town lines from the U.S. Census Bureau; state lines from Natural Earth.</p>
+  <p>GFS, HRRR and RRFS forecast data from NOAA’s National Centers for Environmental Prediction, via the NOAA Open Data Dissemination program (<a href="https://registry.opendata.aws/noaa-gfs-bdp-pds/">GFS</a>, <a href="https://registry.opendata.aws/noaa-hrrr-pds/">HRRR</a>, <a href="https://registry.opendata.aws/noaa-rrfs-ops/">RRFS</a>); HRRR and RRFS blended from their 3-km grids onto a latitude–longitude grid. County and town lines from the U.S. Census Bureau; state lines from Natural Earth.</p>
   <p id="updated"></p>
 </div></footer>
 

@@ -98,9 +98,13 @@ def main() -> None:
         near = near[~near.index.duplicated()]
         hit.loc[near.index, "county"] = near.county
     grid_county = [c if isinstance(c, str) else "" for c in hit.county]
+    # each county's own simplified outline (the same shapes the county lines come from), so the page can name the
+    # county of a point on any model's grid
+    county_shapes = [{"name": name, "rings": lines_of(geom)} for name, geom in zip(counties.county, simple)]
 
     out = {
-        "gridCounty": grid_county,
+        "gridCounty": grid_county,  # what pages before the 3-km models used; kept for one still cached
+        "countyShapes": county_shapes,
         "state": lines_of(state),
         "counties": lines_of(inner),
         "neighbors": lines_of(neighbor_lines),

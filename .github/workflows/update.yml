@@ -1,8 +1,10 @@
 name: Update forecast maps
 
 # ECMWF and GFS finish their 00z and 12z runs out to 240 hours about 7.5 hours later (around 12:35 AM and
-# 12:35 PM Mountain time). Checking every hour picks each run up within the hour; a check that finds the live
-# page already current ends in seconds without downloading anything.
+# 12:35 PM Mountain time); HRRR (to 48 hours) and RRFS (to 84 hours) finish the same runs about 1.75 and 3.5 hours
+# after they start. Checking every hour picks each run up within the hour; a check that finds the live page already
+# current ends in seconds without downloading anything. If HRRR or RRFS is late, the page goes up without it and a
+# later check fetches the run again once it's out.
 on:
   schedule:
     - cron: "40 * * * *"
