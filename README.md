@@ -1,17 +1,21 @@
 # Colorado forecast maps
 
-ECMWF, GFS, HRRR and RRFS forecasts for Colorado, one or two side by side, every 6 hours: ECMWF and GFS out to 10
-days, RRFS to 84 hours, HRRR to 48. The same hour's run of each model.
+ECMWF, GFS, HRRR and RRFS forecasts for Colorado, every 6 hours: ECMWF and GFS out to 10 days, RRFS to 84 hours,
+HRRR to 48. The same hour's run of each model.
+
+The page is the map first: one row of map names (the six everyday ones; the rest under "More"), the model names
+above the map, the time under it with each day marked, then the legend. "Compare" adds a second map with its own
+model names. The cross section, values at towns and how it works are folded below.
 
 - **Rain and snow:** total and 6-hour precipitation, snowfall (10:1), snow depth
 - **Temperature:** temperature, dew point, humidity
 - **Wind:** wind, gusts
 - **Sky:** cloud cover, precipitable water, instability (CAPE)
 
-Below the maps is a **cross section**: a slice of the air along a line, from the ground to 200 mb (about
+Folded below the maps is a **cross section**: a slice of the air along a line, from the ground to 200 mb (about
 39,000 ft). It can be shaded by temperature, humidity or wind speed, with wind barbs, potential-temperature lines
 and the freezing level drawn over it, for the first 120 hours. There are three named lines, or you can draw your own
-on the map. Cross sections come from ECMWF and GFS only.
+on the map. Cross sections come from ECMWF and GFS only, and load the first time the section is opened.
 
 `web/` is a static page that can sit on any host.
 
@@ -49,9 +53,10 @@ python3 serve.py     # preview at http://localhost:8041
   reference blue.
 - `web/viewer.js` draws the maps in the browser from the grids, with bilinear blending, zoom and hover values. It
   loads a map's files the first time that map is picked: the shown models' and always ECMWF's and GFS's, which the
-  hover card and town table list. With two models shown, picking a third replaces the one picked earlier. Past a
-  model's last hour its map says so; picking a model whose run ends before the hour shown moves the time to its
-  last hour.
+  hover card and town table list. The model names above a map choose its model; picking the one the other map
+  shows swaps the two. Past a model's last hour its map says so; picking a model whose run ends before the hour
+  shown moves the time to its last hour. Links keep the map, models and hour (`#snow/hrrr+rrfs/48`, `both` =
+  ECMWF and GFS), and the cross section's line only while it's open; a link with a line opens it.
 
 ## Data and credit (keep on the page)
 

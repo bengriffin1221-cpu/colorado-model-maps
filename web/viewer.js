@@ -2,8 +2,9 @@
    the models shown and of ECMWF and GFS (small; the hover card always lists them). Each field is its own file,
    fetched the first time a map needs it. Every map is drawn in the browser: the model's grid, blended between grid
    points, onto one canvas; county lines, towns and a veil over the neighboring states onto a second canvas above it.
-   One or two maps share one view, one time and one hover point. Each model has its own grid (0.25° for ECMWF and
-   GFS, about 3 km for HRRR and RRFS) and its own last hour.
+   One map, or two to compare, share one view, one time and one hover point; the model names above each map choose
+   its model. Each model has its own grid (0.25° for ECMWF and GFS, about 3 km for HRRR and RRFS) and its own last
+   hour.
    Animation runs on setTimeout, not requestAnimationFrame (some embedded browser panes throttle frames). */
 (() => {
   "use strict";
@@ -38,22 +39,19 @@
       title: "Inches of precipitation in 6 hours", caption: "max", none: "none in Colorado" },
     snow: { name: "Total snowfall", fields: ["snow"], kind: "total", unit: "in", digits: 1, floor: true,
       breaks: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24, 36, 48], colors: PAL.snow, lut: [0, 80, 0.01],
-      title: "Inches of snow, at 10 inches of snow per inch of water", caption: "max", none: "no snow in Colorado",
-      note: "GFS snowfall is an estimate; see How this works.", noteIf: "gfs" }, // the note only with GFS shown
+      title: "Inches of snow, at 10 inches of snow per inch of water", caption: "max", none: "no snow in Colorado" },
     depth: { name: "Snow depth", fields: ["depth"], kind: "now", unit: "in", digits: 1, floor: true,
       breaks: [0.5, 1, 2, 4, 6, 8, 12, 18, 24, 36, 48, 60, 72], colors: PAL.snow, lut: [0, 200, 0.05],
-      title: "Inches of snow on the ground", caption: "max", none: "no snow on the ground in Colorado",
-      note: "Each model starts from its own estimate of the snow on the ground now; they can differ a lot in the mountains." },
+      title: "Inches of snow on the ground", caption: "max", none: "no snow on the ground in Colorado" },
     temp: { name: "Temperature", fields: ["temp"], kind: "now", unit: "°F", digits: 0, floor: false,
       breaks: tempBreaks, colors: [...PAL.cold].reverse().concat([PAL.neutral], PAL.warm), lut: [-60, 130, 0.1],
-      title: "Degrees Fahrenheit, 2 m above ground", caption: "range", note: "Gray is 30–35°F, around freezing." },
+      title: "Degrees Fahrenheit, 2 m above ground", caption: "range" },
     dewpt: { name: "Dew point", fields: ["dewpt"], kind: "now", unit: "°F", digits: 0, floor: false,
       breaks: [-10, 0, 10, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65], colors: PAL.moist, lut: [-70, 100, 0.1],
       title: "Dew point, °F, 2 m above ground", caption: "range" },
     rh: { name: "Humidity", fields: ["temp", "dewpt"], derive: "rh", kind: "now", unit: "%", digits: 0, floor: false,
       breaks: [10, 20, 30, 40, 60, 70, 80, 90], colors: [...PAL.dry].reverse().concat([PAL.neutral], PAL.wet),
-      lut: [0, 100, 0.1], title: "Relative humidity, %", caption: "range",
-      note: "Gray is 40–60%. Figured from temperature and dew point, over liquid water." },
+      lut: [0, 100, 0.1], title: "Relative humidity, %", caption: "range" },
     wind: { name: "Wind", fields: ["wind"], kind: "now", unit: "mph", digits: 0, floor: true,
       breaks: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80], colors: PAL.wind, lut: [0, 160, 0.1],
       title: "Wind speed 10 m (33 ft) above ground, mph", caption: "max" },
@@ -69,8 +67,7 @@
     cape: { name: "Instability", fields: ["cape"], kind: "now", unit: "J/kg", digits: 0, floor: true,
       breaks: [100, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 3500, 4000, 5000], colors: PAL.warm,
       lut: [0, 8000, 1], title: "Instability (CAPE), joules per kilogram", caption: "max",
-      none: "no instability in Colorado",
-      note: "Under 250 J/kg storms are unlikely to grow; over 1,000 they can turn strong." },
+      none: "no instability in Colorado" },
   };
 
   const $ = (sel, el = document) => el.querySelector(sel);
@@ -81,8 +78,8 @@
   const DATA = {};                      // model -> field -> Int16Array [step][row][col], a pending Promise, or "failed"
   const cache = new Map();              // "model|product|step" -> Float32Array (NaN = no data) or null
   let cacheBytes = 0;
-  const state = { product: "precip", models: ["ecmwf", "gfs"], k: 40, line: "we", xsVar: "t" };
-  let picks = [];                       // the models shown, in the order they were picked: the earlier gives way
+  const state = { product: "precip", models: ["ecmwf"], k: 40, line: "we", xsVar: "t" };
+  let second = null;                    // the model the second map showed last, for when Compare comes back on
   const view = { cx: (HOME.west + HOME.east) / 2, cy: (HOME.south + HOME.north) / 2, k: 1, W: 0, H: 0 };
   let hover = null;                     // {lon, lat, map, x, y}
   let maps = [];
@@ -207,14 +204,13 @@
     return best;
   }
 
-  const listWords = a => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`;
   const latlon = (lon, lat) => `${Math.abs(lat).toFixed(2)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(2)}° ${lon < 0 ? "W" : "E"}`;
 
   // ---- time --------------------------------------------------------------------------------------------------
 
   const tFull = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric", hour: "numeric", timeZoneName: "short" });
-  const tDay = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "long", month: "long", day: "numeric" });
-  const tHour = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", timeZoneName: "short" });
+  const tRun = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+  const tRunBrief = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
   const runTime = () => new Date(M.run);
   const validTime = k => new Date(runTime().getTime() + M.steps[k] * 3600e3);
 
@@ -264,8 +260,14 @@
   function size() {
     const vis = visible();
     if (!vis.length) return;
-    const tall = Math.max(560, Math.round((window.innerHeight - 160) * ASPECT)); // one map: keep it on screen
-    for (const m of maps) m.el.style.maxWidth = vis.length === 1 ? `${tall}px` : "";
+    // Compare and zoom go where there's room: beside the model names over one map (or two stacked on a phone),
+    // beside the map names over two side by side
+    const host = vis.length === 2 && window.matchMedia("(min-width: 761px)").matches ? $(".bar") : $(".head", maps[0].el);
+    if ($("#tools").parentElement !== host) host.append($("#tools"));
+    // the page is one centered column: with one map, as wide as a map that fits the window with the map names
+    // above it (about 160 px) and the time bar and legend below (about 165 px); with two, the full 1240 px
+    const one = Math.round(Math.max(320, window.innerHeight - 325) * ASPECT) + 48;
+    document.documentElement.style.setProperty("--col", `${vis.length === 1 ? Math.min(1240, Math.max(560, one)) : 1240}px`);
     const w = Math.max(200, Math.floor(vis[0].frame.clientWidth));
     const h = Math.round(w / ASPECT);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -337,7 +339,8 @@
     stroke(ctx, GEO.counties, "rgba(15,15,14,0.24)", 0.6);
     stroke(ctx, GEO.state, INK, 1.5);
 
-    if (XS_MODELS.length) { // the cross section's line, dashed, with its ends lettered
+    if (XS_MODELS.length && (xsOpen() || drawing)) { // the cross section's line, dashed, its ends lettered: only
+                                                        // while the cross section is open or being drawn
       const L = lineNow(), ends = [[L.a, "A"], [L.b, "B"]];
       if (drawing) ends.length = 0;
       if (!drawing) {
@@ -363,9 +366,9 @@
     }
     if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
 
-    const s = S(), tier = s < 80 ? 0 : s < 170 ? 1 : 2, past = KI[m.model][state.k] < 0;
+    const s = S(), tier = s < 80 ? 0 : s < 170 ? 1 : 2;
     ctx.font = `600 12px ${DISPLAY}`;
-    for (const t of past ? [] : GEO.towns) { // past the model's last hour the map holds only its note
+    for (const t of m.note ? [] : GEO.towns) { // a map with a note (nothing to show) holds only the note
       if (tier === 0 ? !MAJOR.has(t.name) : t.tier > tier) continue;
       const x = X(t.lon), y = Y(t.lat);
       if (x < -40 || x > view.W + 40 || y < -12 || y > view.H + 12) continue;
@@ -377,8 +380,8 @@
       ctx.fillStyle = INK; ctx.fillText(t.name, tx, ty);
     }
 
-    if (KI[m.model][state.k] < 0) { // past this model's last hour: say so in the middle of the map
-      const msg = `${M.models[m.model].name} runs to hour ${lastHour(m.model)}`;
+    if (m.note) { // a map with nothing to show says why, in a box in its middle
+      const msg = m.note;
       ctx.font = `500 13px ${MONO}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       const w = Math.ceil(ctx.measureText(msg).width) + 24, x0 = Math.round(view.W / 2 - w / 2), y0 = Math.round(view.H / 2 - 16);
       ctx.fillStyle = PAPER; ctx.fillRect(x0, y0, w, 32);
@@ -444,6 +447,18 @@
     return county ? `${county} County` : latlon(at[0], at[1]);
   }
 
+  function mapNote(m) { // what a map with nothing to show says instead ("" when it has something)
+    const p = PRODUCTS[state.product], vals = frame(m.model, state.product, state.k);
+    if (vals === "beyond") return `${M.models[m.model].name} runs to hour ${lastHour(m.model)}`;
+    if (vals === "loading") return "Loading…";
+    if (vals === "failed") return "This map didn't load";
+    if (vals === null) return p.kind === "window" && state.k === 0 ? "6-hour totals start at hour 6" : "No data at this hour";
+    const e = extremes(vals, GR[m.model]);
+    if (!e) return "No data in Colorado";
+    if (p.none && e.hi < p.breaks[0]) return p.none[0].toUpperCase() + p.none.slice(1); // "No snow in Colorado"
+    return "";
+  }
+
   function caption(m) {
     const p = PRODUCTS[state.product], vals = frame(m.model, state.product, state.k);
     if (vals === "beyond") return `runs to hour ${lastHour(m.model)}`;
@@ -467,18 +482,6 @@
     return m.model === "ecmwf" ? "" : "at that hour";
   }
 
-  function gustNote() { // the gust windows, as the manifest gives them
-    const w = (M.gustWindow && M.gustWindow.ecmwf) || [], s = M.steps, spans = [];
-    for (let i = 0; i < w.length;) {
-      let j = i;
-      while (j + 1 < w.length && w[j + 1] === w[i]) j++;
-      if (w[i]) spans.push(`${w[i] === 1 ? "the hour" : `the ${w[i]} hours`} before (hours ${s[i]}–${s[j]})`);
-      i = j + 1;
-    }
-    const now = MODELS.filter(m => m !== "ecmwf").map(m => M.models[m].name);
-    return `ECMWF: the strongest gust in ${spans.join(", ")}. ${listWords(now)}: the gust at that hour.`;
-  }
-
   let pending = 0, wantField = false;
   function redraw(field) {
     wantField = wantField || field;
@@ -486,6 +489,7 @@
     pending = setTimeout(() => {
       pending = 0;
       const f = wantField; wantField = false;
+      if (f) for (const m of visible()) m.note = mapNote(m); // before drawing: the ink draws the note
       for (const m of visible()) { if (f) drawField(m); drawInk(m); }
       if (f) { text(); drawXS(); }
     }, 0);
@@ -495,21 +499,27 @@
 
   function text() {
     const p = PRODUCTS[state.product];
-    $("#when").textContent = whenText();
+    const [when, hr] = whenText().split(" · "); // "hour 240" wraps as one piece on a phone
+    $("#when").innerHTML = `${when}${hr ? ` <span class="hr">· ${hr}</span>` : ""}`;
     for (const m of maps) {
       if (!m.model) continue;
-      $(".map-name", m.el).textContent = M.models[m.model].name;
-      $(".map-cap", m.el).textContent = caption(m);
+      for (const b of $$(".tabs button", m.el)) b.setAttribute("aria-pressed", String(b.dataset.v === m.model));
       const label = tag(m);
       $(".tag", m.el).textContent = label;
       $(".tag", m.el).hidden = !label;
       m.ink.setAttribute("aria-label", `${M.models[m.model].name} ${p.name.toLowerCase()}, ${whenText()}: ${caption(m)}`);
     }
     for (const b of $$("#product button")) b.setAttribute("aria-pressed", String(b.dataset.v === state.product));
-    for (const b of $$("#model button")) b.setAttribute("aria-pressed", String(state.models.includes(b.dataset.v)));
+    const more = $("#more"), inMore = [...more.options].some(o => o.value && o.value === state.product);
+    more.value = inMore ? state.product : "";
+    more.classList.toggle("on", inMore);
+    fitMore();
+    $("#compare").setAttribute("aria-pressed", String(state.models.length === 2));
+    $(".zoom .home").hidden = view.k <= 1.001;
     if (hover) card();
     towns();
-    const hash = `#${state.product}/${modelsToken()}/${M.steps[state.k]}${XS_MODELS.length ? `/${lineHash()}/${state.xsVar}` : ""}`;
+    const xs = XS_MODELS.length && xsOpen() ? `/${lineHash()}/${state.xsVar}/open` : ""; // only while it's open
+    const hash = `#${state.product}/${modelsToken()}/${M.steps[state.k]}${xs}`;
     if (location.hash !== hash) history.replaceState(null, "", hash); // not on every pan or zoom redraw
   }
 
@@ -526,10 +536,15 @@
     return `<div class="lg-title">${p.title}</div><div class="lg-row">${bins.join("")}</div>${note}`;
   }
 
+  function fitMore() { // a select is as wide as its longest option; fit "More" to the words it shows
+    const sel = $("#more"), opt = sel.options[sel.selectedIndex], cs = getComputedStyle(sel);
+    const c = fitMore.ctx || (fitMore.ctx = document.createElement("canvas").getContext("2d"));
+    c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    sel.style.width = `${Math.ceil(c.measureText(opt ? opt.text : "More").width) + 18}px`;
+  }
+
   function legend() {
-    const p = PRODUCTS[state.product];
-    const note = p.noteIf && !state.models.includes(p.noteIf) ? "" : p.note;
-    $("#legend").innerHTML = legendHTML(p, state.product === "gust" ? gustNote() : note);
+    $("#legend").innerHTML = legendHTML(PRODUCTS[state.product], "");
   }
 
   function valueAt(p, model, lon, lat) { // a model's value at a place, in words, as the card and the table give it
@@ -566,8 +581,8 @@
 
   // ---- controls ----------------------------------------------------------------------------------------------
 
-  function setK(k) {
-    state.k = Math.max(0, Math.min(maxK(), k));
+  function setK(k) { // the 6-hour map has nothing at hour 0, so its time starts at hour 6
+    state.k = Math.max(PRODUCTS[state.product].kind === "window" ? 1 : 0, Math.min(maxK(), k));
     $("#hour").value = state.k;
     redraw(true);
   }
@@ -579,33 +594,65 @@
     ensure(v); legend(); redraw(true);
   }
 
-  // models: one or two at a time
+  // models: one map, or two with Compare; the names above a map choose its model
   const lastHour = model => ST[model][ST[model].length - 1];
   const lastK = model => M.steps.indexOf(lastHour(model));
   const maxK = () => Math.max(...state.models.map(lastK));
   const cardModels = () => ORDER.filter(m => MODELS.includes(m) && (state.models.includes(m) || GLOBAL.includes(m)));
   const modelsToken = () => state.models.join("+") === "ecmwf+gfs" ? "both" : state.models.join("+");
 
-  function setModels(list, picked) { // show these (one or two, in ORDER); a model just picked whose run ends before
-    state.models = ORDER.filter(m => list.includes(m) && MODELS.includes(m)).slice(0, 2); // the hour shown moves the
-    if (!state.models.length) state.models = [MODELS[0]];                                // time to its last hour
-    picks = picks.filter(m => state.models.includes(m));
-    for (const m of state.models) if (!picks.includes(m)) picks.push(m);
+  function setModels(list, picked) { // show these models, map by map (one or two); a model just picked whose run
+    const seen = new Set();          // ends before the hour shown moves the time to its last hour
+    state.models = list.filter(m => MODELS.includes(m) && !seen.has(m) && seen.add(m)).slice(0, 2);
+    if (!state.models.length) state.models = [MODELS[0]];
+    if (state.models.length === 2) second = state.models[1];
     if (picked && KI[picked][state.k] < 0) state.k = lastK(picked);
     state.k = Math.min(state.k, maxK());
     if (PRODUCTS[state.product].kind === "window" && state.k === 0) state.k = 1;
     $("#hour").max = maxK(); $("#hour").value = state.k;
     maps.forEach((m, i) => { m.model = state.models[i] || null; m.el.hidden = !m.model; });
     $("#maps").classList.toggle("two", state.models.length === 2);
-    ensure(state.product); legend(); size(); redraw(true);
+    ensure(state.product); legend(); size(); ticks(); redraw(true);
   }
 
-  function pick(v) { // a model's button: show it beside the one shown, or in place of the one picked earlier;
-    if (!MODELS.includes(v)) return;        // a shown model's button, with two shown, hides it
-    if (state.models.includes(v)) { if (state.models.length === 2) setModels(state.models.filter(m => m !== v)); return; }
-    const keep = state.models.length < 2 ? state.models : [picks[picks.length - 1]];
-    setModels([...keep, v], v);
-    picks = picks.filter(m => m !== v).concat(v);
+  const PARTNER = { ecmwf: "gfs", gfs: "ecmwf", hrrr: "rrfs", rrfs: "hrrr" };
+
+  function setCompare(on) { // a second map beside the first: the model it showed last time, else the first's partner
+    const first = state.models[0];
+    if (!on) { setModels([first]); return; }
+    const other = [second, PARTNER[first], ...ORDER].find(m => m && m !== first && MODELS.includes(m));
+    if (other) setModels([first, other], other);
+  }
+
+  function setMapModel(i, v) { // a model's name above map i; if the other map shows that model, the two swap
+    if (!MODELS.includes(v) || state.models[i] === v) return;
+    const list = [...state.models], j = list.indexOf(v);
+    if (j >= 0) list[j] = list[i];
+    list[i] = v;
+    setModels(list, v);
+  }
+
+  // the time bar's marks: a short tick every 6 hours, a tall one at each midnight, each day's name centered in it
+  const tDayMark = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", day: "numeric" });
+  const dayMark = d => { const p = Object.fromEntries(tDayMark.formatToParts(d).map(x => [x.type, x.value])); return `${p.weekday} ${p.day}`; };
+  const tDate = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+  function ticks() {
+    const el = $("#ticks"), n = maxK(), t0 = validTime(0).getTime(), t1 = validTime(n).getTime();
+    if (!el || !n) { if (el) el.innerHTML = ""; return; }
+    const at = t => ((t - t0) / (t1 - t0) * 100).toFixed(3), wide = el.clientWidth || 600;
+    let html = "";
+    for (let k = 0; k <= n; k++) html += `<i style="left:${at(validTime(k).getTime())}%"></i>`;
+    const edges = [t0]; // midnights, found hour by hour (Mountain Time, daylight time included)
+    for (let t = t0 + 3600e3; t <= t1; t += 3600e3) if (tDate.format(new Date(t)) !== tDate.format(new Date(t - 3600e3))) edges.push(t);
+    edges.push(t1);
+    for (let i = 1; i < edges.length - 1; i++) html += `<i class="day" style="left:${at(edges[i])}%"></i>`;
+    const dayPx = 86400e3 / (t1 - t0) * wide, every = dayPx >= 44 ? 1 : dayPx >= 22 ? 2 : 3; // name every day,
+    for (let i = 0; i + 1 < edges.length; i++) {                                                // or every 2nd or 3rd
+      const a = edges[i], b = edges[i + 1];
+      if ((b - a) / (t1 - t0) * wide < Math.min(44, dayPx * 0.75) || i % every) continue; // too little shown to name
+      html += `<span style="left:${at((a + b) / 2)}%">${dayMark(new Date((a + b) / 2))}</span>`;
+    }
+    el.innerHTML = html;
   }
 
   function play(on) {
@@ -628,8 +675,9 @@
     timer = setTimeout(tick, state.k >= last ? 1400 : 380);
   }
 
+  let hashLine = false;
   function readHash() {
-    const [product, model, hour, line, xsVar] = decodeURIComponent(location.hash.slice(1)).split("/");
+    const [product, model, hour, line, xsVar, open] = decodeURIComponent(location.hash.slice(1)).split("/");
     if (LINES[line]) state.line = line;
     else if (line) {
       const n = line.split(",").map(Number);
@@ -639,9 +687,10 @@
     if (XS_VARS[xsVar]) state.xsVar = xsVar;
     if (PRODUCTS[product]) state.product = product;
     const list = (model === "both" ? GLOBAL : String(model || "").split("+")).filter(m => MODELS.includes(m));
-    state.models = list.length ? ORDER.filter(m => list.includes(m)).slice(0, 2) : [...GLOBAL];
-    if (!location.hash && window.innerWidth < 760) state.models = ["ecmwf"];
-    picks = [...state.models].reverse(); // with two shown, the second gives way to a third
+    state.models = list.length ? [...new Set(list)].slice(0, 2) : ["ecmwf"];
+    // a link opens the cross section when it says "open", or names a line or shading other than the old page's
+    // default (every link the old page wrote ended in /we/t, whether the section was in view or not)
+    hashLine = open === "open" || (!!line && (line !== "we" || (xsVar || "t") !== "t"));
     const k = M.steps.indexOf(Number(hour));
     state.k = hour !== undefined && k >= 0 ? Math.min(k, maxK()) : maxK();
     if (PRODUCTS[state.product].kind === "window" && state.k === 0) state.k = 1;
@@ -649,19 +698,23 @@
 
   function wire() {
     for (const b of $$("#product button")) b.addEventListener("click", () => setProduct(b.dataset.v));
-    for (const b of $$("#model button")) b.addEventListener("click", () => pick(b.dataset.v));
+    $("#more").addEventListener("change", e => { if (e.target.value) setProduct(e.target.value); });
+    maps.forEach((m, i) => { for (const b of $$(".tabs button", m.el)) b.addEventListener("click", () => setMapModel(i, b.dataset.v)); });
+    $("#compare").addEventListener("click", () => setCompare(state.models.length < 2));
     $("#hour").addEventListener("input", e => { play(false); setK(Number(e.target.value)); });
     $("#play").addEventListener("click", () => play(!playing));
     $("#towns").addEventListener("toggle", towns);
     window.addEventListener("hashchange", () => { // a link to another map on this page
       readHash(); xsGeom = null; play(false); legend(); setModels(state.models);
+      if (hashLine && XS_MODELS.length) $("#xs").open = true;
     });
     document.addEventListener("keydown", e => {
       if (e.key === "Escape" && drawing) { drawing = null; xsText(); redraw(false); return; } // stop drawing a line
-      if (e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target instanceof Element ? e.target : document.body;
+      if (el.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "ArrowRight") { play(false); setK(state.k + 1); e.preventDefault(); }
       else if (e.key === "ArrowLeft") { play(false); setK(state.k - 1); e.preventDefault(); }
-      else if (e.key === " " && !e.target.closest("button, summary")) { play(!playing); e.preventDefault(); }
+      else if (e.key === " " && !el.closest("button, summary")) { play(!playing); e.preventDefault(); }
     });
 
     for (const b of $$(".zoom button")) {
@@ -730,7 +783,7 @@
     }
 
     let rt = 0;
-    new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { size(); redraw(true); }, 60); }).observe($("#maps"));
+    new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { size(); ticks(); redraw(true); }, 60); }).observe($("#maps"));
   }
 
   // ---- cross sections ----------------------------------------------------------------------------------------
@@ -1149,9 +1202,10 @@
     $("#xs-legend").innerHTML = legendHTML(V, `${V.note ? `${V.note} ` : ""}Barbs show wind in knots (half line 5, line 10, flag 50), north up as on a map. Thin lines: potential temperature every 4 K. Dark: the model's ground.`);
   }
 
+  const xsOpen = () => $("#xs").open;
   let xsSeen = false, xsDrawn = "";
   function drawXS(force) {
-    if (!M.xsect || !xsPanels.length) return;
+    if (!M.xsect || !xsPanels.length || !xsOpen()) return; // folded: nothing to draw
     xsGeom = xsGeom || geometry();
     const n = M.xsect.steps.length, kx = Math.min(state.k, n - 1), late = state.k >= n; // past hour 120: the last one
     const key = [kx, late, xsShown().join("+"), lineHash(), state.xsVar, ...XS_MODELS.map(xsStatus),
@@ -1226,10 +1280,15 @@
       P.frame.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") move(e); });
       P.frame.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") leave(); });
     }
-    new IntersectionObserver(es => {
+    new IntersectionObserver(es => { // redraw only while on screen
       xsSeen = es.some(e => e.isIntersecting);
-      if (xsSeen) { loadXS(); drawXS(); }
+      if (xsSeen && xsOpen()) { loadXS(); drawXS(); }
     }, { rootMargin: "400px" }).observe($("#xs"));
+    $("#xs").addEventListener("toggle", () => { // its files load the first time it opens
+      if (xsOpen()) { xsGeom = null; loadXS(); drawXS(true); }
+      else { drawing = null; xsHover = null; xsText(); }
+      redraw(false); text();
+    });
     let rt = 0;
     new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => drawXS(), 80); }).observe($("#xs-panels"));
   }
@@ -1242,7 +1301,8 @@
       if (!M.models.ecmwf.files) throw new Error("the page and its data are from different versions; reload in a few minutes");
       GEO = await (await fetch("data/geo.json")).json();
     } catch (err) {
-      $("#lede").textContent = `The forecast data didn't load (${err.message}).`;
+      $("#note").textContent = `The forecast data didn't load (${err.message}).`;
+      $("#note").hidden = false;
       return;
     }
     const G = M.grid; // ECMWF's and GFS's; a manifest from before HRRR and RRFS gives only this one
@@ -1257,21 +1317,20 @@
     XS_MODELS = M.xsect ? ORDER.filter(m => M.xsect.files && M.xsect.files[m]) : [];
     for (const m of XS_MODELS) XS[m] = {};
     Object.values(PRODUCTS).forEach(buildLut);
+    for (const b of $$(".pick button, .tabs button")) b.dataset.label = b.textContent.trim(); // see style.css
     maps = $$(".map").map(el => ({ el, model: null, frame: $(".frame", el), field: $("canvas.field", el), ink: $("canvas.ink", el) }));
     const absent = m => (M.absent || {})[m] && M.absent[m] !== "not out yet" ? "is left out of this run" : "isn't out for this run yet";
-    for (const b of $$("#model button")) {
+    for (const b of $$(".map .tabs button")) {
       const m = b.dataset.v, on = MODELS.includes(m);
       b.disabled = !on;
       b.title = on ? M.models[m].about : `${m.toUpperCase()} ${absent(m)}`;
     }
+    const gone = ORDER.filter(m => !MODELS.includes(m)); // a quiet line only when a model is missing
+    if (gone.length) { $("#note").textContent = gone.map(m => `${m.toUpperCase()} ${absent(m)}.`).join(" "); $("#note").hidden = false; }
 
-    const run = runTime(), last = validTime(M.steps.length - 1), fine = MODELS.filter(m => !GLOBAL.includes(m));
-    let lede = `ECMWF and GFS from their ${String(run.getUTCHours()).padStart(2, "0")}z runs of ${tDay.format(run)} `
-      + `(${tHour.format(run)}), every 6 hours out to ${tDay.format(last)}.`;
-    if (fine.length) lede += ` ${listWords(fine.map(m => M.models[m].name))}, at 3 km, from the same hour's run${fine.length > 1 ? "s" : ""}, `
-      + `out to ${listWords(fine.map(lastHour))} hours.`;
-    for (const m of ORDER.filter(m => !MODELS.includes(m))) lede += ` ${m.toUpperCase()} ${absent(m)}.`;
-    $("#lede").textContent = lede;
+    const run = runTime();
+    const hh = `${String(run.getUTCHours()).padStart(2, "0")}z`;
+    $("#run").innerHTML = `<span class="full">${hh} run · ${tRun.format(run)}</span><span class="brief">${hh} ${tRunBrief.format(run)}</span>`;
     $("#year").textContent = run.getUTCFullYear();
     $("#updated").textContent = `Data fetched ${tFull.format(new Date(M.updated))}.`;
 
@@ -1280,7 +1339,8 @@
     if (XS_MODELS.length) wireXS(); else $("#xs").hidden = true;
     legend();
     setModels(state.models);
-    if (document.fonts) document.fonts.ready.then(() => redraw(false));
+    if (hashLine && XS_MODELS.length) $("#xs").open = true;
+    if (document.fonts) document.fonts.ready.then(() => { fitMore(); redraw(false); });
   }
 
   init();
