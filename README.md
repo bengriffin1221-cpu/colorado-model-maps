@@ -11,6 +11,10 @@ model names. The cross section, values at towns and how it works are folded belo
 - **Temperature:** temperature, dew point, humidity
 - **Wind:** wind, gusts
 - **Sky:** cloud cover, precipitable water, instability (CAPE)
+- **Added 2026-12-21:** rain or snow (the kind falling at that hour, by rate), highs and lows, feels like, freezing
+  level, low/middle/high clouds, visibility, simulated radar, sea-level pressure lines over 6-hour precipitation,
+  lightning, hail, smoke near the ground, and snowfall at the models' own snow-to-water ratio. Not every model has
+  every one: the model names above a map grey out where one doesn't, and the map switches to a model that does.
 
 Folded below the maps is a **cross section**: a slice of the air along a line, from the ground to 200 mb (about
 39,000 ft). It can be shaded by temperature, humidity or wind speed, with wind barbs, potential-temperature lines
@@ -27,9 +31,10 @@ python3 serve.py     # preview at http://localhost:8041
 ## Files
 
 - `fetch.py` finds the newest run and downloads only the fields the page uses: byte ranges from each file's index,
-  about 1.64 GB per run (517 MB ECMWF, 842 MB GFS, 109 MB HRRR, 168 MB RRFS, measured 2026-12-19; 535 MB before
+  about 2.7 GB per run (687 MB ECMWF, 1,160 MB GFS, 239 MB HRRR, 591 MB RRFS with its hourly files, measured
+  2026-12-21; 1.64 GB before the added maps, 535 MB before
   cross sections), with nothing kept on disk. It crops to
-  35.5–42.5° N, 111–100° W, converts units and writes `web/data/<model>-<run>-<field>.bin` (ten fields per model;
+  35.5–42.5° N, 111–100° W, converts units and writes `web/data/<model>-<run>-<field>.bin` (18 to 25 fields per model;
   about 107 KB each for ECMWF and GFS, 1.48 MB for HRRR, 2.47 MB for RRFS, before GitHub Pages gzips them).
   `web/data/manifest.json` is written last; it gives each model's grid and steps.
   - HRRR and RRFS come on NOAA's 3-km Lambert conformal grid. Each field is blended (bilinear) onto a
@@ -164,6 +169,43 @@ python3 serve.py     # preview at http://localhost:8041
   snow-to-water ratio, so the record is water, as its GRIB2 parameter says.
 - At hour 0 the high valleys are colder than the plains in both (HRRR: Gunnison 12 °F, Leadville 22 °F, Lamar 25 °F,
   Denver 51 °F; Open-Meteo's copy agrees).
+
+2026-12-21, 00z run, the added maps:
+
+- Every new record was decoded once per model first (GRIB2 numbers, units, level, step range, values over Colorado),
+  and is checked by those numbers on every run: several have no ecCodes name, and some numbers differ by model (the
+  precipitation-type flags are 192-195 in GFS, 33-36 in HRRR and RRFS). RRFS lists three aerosols at 8 m; its smoke
+  is the organic matter (aerosol type 62010), matched by its index label and checked on decode.
+- The 58 files that existed before are unchanged against the live site for the same run, except RRFS dew point (309
+  values off by 0.1 °F: rounding on GitHub's Linux machine against this Mac, as before).
+- Open-Meteo's copies of the same runs at 15 towns, median / 90th-percentile differences: cloud layers 0-0.3 / 1-8%
+  (ECMWF, HRRR, RRFS; Open-Meteo has none for GFS); sea-level pressure 0.03-0.31 / 0.1-1.3 mb; visibility 0.1-0.6 mi;
+  HRRR's and RRFS's highs and lows 0.3-0.6 / 1.8-2.4 °F. At exact 0.25° grid points, GFS's freezing level is within
+  14 ft at the median (its 90th percentile, about 4,900 ft, is the cold-valley inversions: Open-Meteo gives the
+  lowest freezing level, the page the highest); ECMWF's lows 0.7 °F and highs 1.0 °F (ECMWF's own maximum catches
+  afternoon peaks between Open-Meteo's 3-hourly samples).
+- Every day's high is at least, and low at most, the page's 6-hourly temperatures in that day (ECMWF's 3-hour
+  maximum and minimum sat up to 1.4 °F inside its own 2 m temperature, so they are folded in).
+- Rain or snow: rain teal, snow blue, a mix or ice orange, 4 rate steps each, pass the data-viz validator's
+  color-blind and normal-vision separation at every step (a pink and a red for mix and freezing rain apart did not).
+  Smoke's 7 steps pass its ordinal checks.
+- Feels like matches the NWS wind chill and heat index charts within 0.5 °F at eight points.
+- A summer run (12z 20 Aug 2026) has smoke up to 2,640 µg/m³ (HRRR, near a fire), lightning to about 7
+  flashes/km²/5 min, hail to 0.9 in (HRRR) and 3.6 in (RRFS), and radar to 62 dBZ.
+- Open-Meteo's GFS freezing level is GFS's "0C isotherm" record (within 5 m at eight grid points, four hours), not
+  the highest freezing level the page uses (up to 1,319 m apart). GFS's MSLET is 2-3.5 times smoother than its PRMSL
+  over the box (mean grid-step second difference 0.26-0.34 against 0.61-1.17 hPa at hours 12, 24 and 48).
+- Lightning's unit (flashes per km² per 5 minutes, the McCaul lightning-threat diagnostic) is from the University of
+  Utah's HRRR field table, not an NCEP document. HRRR gives it on the hour and RRFS as the hourly maximum, so RRFS's
+  6-hour maximum tends to read higher; the page says so.
+- In the browser: the town table's values for freezing level, pressure with precipitation, highs, feels like,
+  visibility and rain or snow (60 values, all four models where they have the map) equal the same samples computed in
+  Python from the files; a freezing-level transect jumps from heights to "at the ground" with no blended heights in
+  between; highs and lows open on whole days only; with HRRR and RRFS both left out, their four maps are greyed and a
+  link to one opens precipitation instead.
+- No outside source checked: radar, rain or snow (rate and kind), smoke, lightning, hail, the models' own snowfall,
+  and GFS's cloud layers and highs and lows (Open-Meteo has none of these for these models). They are checked only by
+  their GRIB2 numbers, units and plausible values.
 
 ## Updating and hosting
 

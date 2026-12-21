@@ -46,6 +46,29 @@ the dew point its own RH record implies; RRFS's two agree); cloud TCDC for the
 entire atmosphere, the instant record; cape CAPE in the lowest 180 mb, as GFS. Their winds are relative to their
 grid, which changes the direction but not the speed the maps use.
 
+Added 2026-12-21 (not every model has every one: MODEL_FIELDS; the manifest lists each model's own files):
+    prate, ptype  rain or snow falling at that hour: the rate (in/hr) and the kind (0 none, 1 rain, 2 snow, 3 a mix or
+                  ice pellets, 4 freezing rain). ECMWF: tprate and ptype (code table 4.201). GFS, HRRR, RRFS: PRATE and
+                  the four CRAIN/CSNOW/CFRZR/CICEP flags (freezing rain wins, then ice pellets or rain and snow together,
+                  then snow), HRRR's and RRFS's flags from the nearest 3-km point. Falling with no kind: by 2 m temperature
+    refc          simulated radar, the strongest echo over each spot (dBZ): GFS, HRRR, RRFS
+    mslp          sea-level pressure (mb): ECMWF msl, GFS MSLET (smoother over the Rockies than its PRMSL), HRRR MSLMA,
+                  RRFS MSLET
+    fzl           the highest freezing level (ft); 0 where it's at or under the model's ground (HGT:surface at hour 0):
+                  GFS, HRRR, RRFS
+    lcc, mcc, hcc low, middle and high cloud (%)
+    vis           visibility (mi): GFS, HRRR, RRFS
+    smoke         smoke 8 m up (micrograms/m3): HRRR; RRFS's organic matter (aerosol type 62010, not its dust)
+    ltng, hail    the most in the 6 hours before each step, from every hourly file: lightning (flashes/km2/5 min, the
+                  model's estimate) and the largest hail (in): HRRR, RRFS
+    asnow         snowfall since the run began at the model's own snow-to-water ratio (in): HRRR, RRFS
+    tmax, tmin    each step's day's high and low (°F). A day runs 06z to 06z (11 PM to 11 PM MST), so its windows end
+                  on the models' 00/06/12/18z boundaries. From ECMWF's 3-hour maximum and minimum (to hour 144, 6-hour
+                  after; its in-between 3-hourly steps are read for these alone), GFS's 6-hour ones, HRRR's hourly
+                  temperature (it has no maximum) and RRFS's hourly maximum and minimum; never inside the day's own
+                  6-hourly temperatures. A day the run doesn't cover end to end is no data.
+The added fields never stop the update: a record that fails its checks is no data for that step, with a warning.
+
 Cross sections (ECMWF and GFS, hours 0-120 only, every 6 h): temperature, relative humidity and the u and v wind at 850, 700, 600,
 500, 400, 300, 250 and 200 mb, plus surface pressure, written as cubes [step][level][row][col] (xt °C, xr %, xu and
 xv m/s) and grids [step][row][col] (xsp hPa; and the surface values the page starts each column from: xt2 °C,
@@ -96,11 +119,27 @@ MODEL_STEPS = {"ecmwf": STEPS, "gfs": STEPS, "hrrr": [s for s in STEPS if s <= 4
 ABOUT = {"ecmwf": ("ECMWF", "ECMWF IFS, 0.25° open data"), "gfs": ("GFS", "NOAA GFS, 0.25°"),
          "hrrr": ("HRRR", "NOAA HRRR, 3 km, to hour 48"), "rrfs": ("RRFS", "NOAA RRFS, 3 km, to hour 84")}
 
-FIELDS = ["precip", "snow", "temp", "dewpt", "wind", "gust", "depth", "pwat", "cloud", "cape"]
+BASE_FIELDS = ["precip", "snow", "temp", "dewpt", "wind", "gust", "depth", "pwat", "cloud", "cape"]
+# added 2026-12-21; not every model has every one (MODEL_FIELDS)
+EXTRA_FIELDS = ["prate", "ptype", "refc", "mslp", "fzl", "lcc", "mcc", "hcc", "vis", "smoke", "ltng", "hail", "asnow",
+                "tmax", "tmin"]
+FIELDS = BASE_FIELDS + EXTRA_FIELDS
+MODEL_FIELDS = {
+    "ecmwf": BASE_FIELDS + ["prate", "ptype", "mslp", "lcc", "mcc", "hcc", "tmax", "tmin"],
+    "gfs": BASE_FIELDS + ["prate", "ptype", "refc", "mslp", "fzl", "lcc", "mcc", "hcc", "vis", "tmax", "tmin"],
+    "hrrr": FIELDS,
+    "rrfs": FIELDS,
+}
 SCALE = {"precip": 1000, "snow": 100, "temp": 10, "dewpt": 10, "wind": 10, "gust": 10, "depth": 10,
-         "pwat": 1000, "cloud": 10, "cape": 1}
+         "pwat": 1000, "cloud": 10, "cape": 1,
+         "prate": 1000, "ptype": 1, "refc": 10, "mslp": 10, "fzl": 1, "lcc": 10, "mcc": 10, "hcc": 10, "vis": 100,
+         "smoke": 10, "ltng": 1000, "hail": 100, "asnow": 100, "tmax": 10, "tmin": 10}
 UNITS = {"precip": "in", "snow": "in", "temp": "°F", "dewpt": "°F", "wind": "mph", "gust": "mph", "depth": "in",
-         "pwat": "in", "cloud": "%", "cape": "J/kg"}
+         "pwat": "in", "cloud": "%", "cape": "J/kg",
+         "prate": "in/hr", "ptype": "type", "refc": "dBZ", "mslp": "mb", "fzl": "ft", "lcc": "%", "mcc": "%",
+         "hcc": "%", "vis": "mi", "smoke": "µg/m³", "ltng": "flashes/km²/5 min", "hail": "in", "asnow": "in",
+         "tmax": "°F", "tmin": "°F"}
+PTYPES = ["none", "rain", "snow", "mix", "freezing rain"]  # ptype's codes 0-4
 NODATA = -32768
 
 # cross sections: pressure levels both models carry, the first five days
@@ -124,7 +163,69 @@ MM_TO_IN = 1 / 25.4
 MPS_TO_MPH = 3600 / 1609.344
 
 # GRIB records each model's files must supply, by the short name ecCodes gives them, and the units they must say.
-ECMWF_PARAMS = ("tp", "sf", "2t", "2d", "10u", "10v", "10fg", "10fg3", "sd", "rsn", "tcwv", "tcc", "mucape")
+ECMWF_PARAMS = ("tp", "sf", "2t", "2d", "10u", "10v", "10fg", "10fg3", "sd", "rsn", "tcwv", "tcc", "mucape",
+                "ptype", "tprate", "msl", "lcc", "mcc", "hcc", "mx2t3", "mn2t3", "mx2t6", "mn2t6")
+# ECMWF's highest and lowest temperature come for the 3 hours before each step to hour 144 (so the steps between the
+# page's 6-hourly ones are read too, for these alone) and the 6 hours before each step after that
+ECMWF_MINMAX3_STEPS = list(range(3, 144, 6))  # 3, 9, ..., 141
+# ECMWF precipitation type (code table 4.201) -> the page's: 0 none, 1 rain, 2 snow, 3 mix or ice pellets, 4 freezing
+ECMWF_PTYPE = {0: 0, 1: 1, 2: 1, 11: 1, 5: 2, 6: 2, 9: 2, 4: 3, 7: 3, 8: 3, 10: 3, 3: 4, 12: 4}
+
+# The new records from GFS, HRRR and RRFS: key -> (.idx variable, .idx level, time, GRIB2 numbers checked on decode:
+# discipline, category, number, statistical processing (None = at that hour), type of first fixed surface).
+# time: "inst" at the step; "max6"/"min6" the 6 hours before it; "max1"/"min1" the hour before it; "acc" since the
+# run began; "t0" hour 0 only. Matched by numbers, not ecCodes names: several have none, and some numbers differ
+# between models (the precipitation-type flags are 192-195 in GFS, 33-36 in HRRR and RRFS).
+_LAM_NEW = {
+    "prate": ("PRATE", "surface", "inst", (0, 1, 7, None, 1)),
+    "fcrain": ("CRAIN", "surface", "inst", (0, 1, 33, None, 1)),
+    "fcfrzr": ("CFRZR", "surface", "inst", (0, 1, 34, None, 1)),
+    "fcicep": ("CICEP", "surface", "inst", (0, 1, 35, None, 1)),
+    "fcsnow": ("CSNOW", "surface", "inst", (0, 1, 36, None, 1)),
+    "fzl": ("HGT", "highest tropospheric freezing level", "inst", (0, 3, 5, None, 204)),
+    "terrain": ("HGT", "surface", "t0", (0, 3, 5, None, 1)),
+    "lcc": ("LCDC", "low cloud layer", "inst", (0, 6, 3, None, 214)),
+    "mcc": ("MCDC", "middle cloud layer", "inst", (0, 6, 4, None, 224)),
+    "hcc": ("HCDC", "high cloud layer", "inst", (0, 6, 5, None, 234)),
+    "vis": ("VIS", "surface", "inst", (0, 19, 0, None, 1)),
+    "smoke": ("MASSDEN", "8 m above ground", "inst", (0, 20, 0, None, 103)),
+    "asnow": ("ASNOW", "surface", "acc", (0, 1, 29, 1, 1)),
+}
+NCEP_NEW = {
+    "gfs": {
+        "prate": ("PRATE", "surface", "inst", (0, 1, 7, None, 1)),
+        "fcrain": ("CRAIN", "surface", "inst", (0, 1, 192, None, 1)),
+        "fcfrzr": ("CFRZR", "surface", "inst", (0, 1, 193, None, 1)),
+        "fcicep": ("CICEP", "surface", "inst", (0, 1, 194, None, 1)),
+        "fcsnow": ("CSNOW", "surface", "inst", (0, 1, 195, None, 1)),
+        "refc": ("REFC", "entire atmosphere", "inst", (0, 16, 196, None, 10)),
+        "mslp": ("MSLET", "mean sea level", "inst", (0, 3, 192, None, 101)),  # smoother than PRMSL over the Rockies
+        "fzl": _LAM_NEW["fzl"], "terrain": _LAM_NEW["terrain"],
+        "lcc": _LAM_NEW["lcc"], "mcc": _LAM_NEW["mcc"], "hcc": _LAM_NEW["hcc"], "vis": _LAM_NEW["vis"],
+        "tmax6": ("TMAX", "2 m above ground", "max6", (0, 0, 4, 2, 103)),
+        "tmin6": ("TMIN", "2 m above ground", "min6", (0, 0, 5, 3, 103)),
+    },
+    "hrrr": {**_LAM_NEW, "refc": ("REFC", "entire atmosphere", "inst", (0, 16, 196, None, 10)),
+             "mslp": ("MSLMA", "mean sea level", "inst", (0, 3, 198, None, 101))},
+    "rrfs": {**_LAM_NEW, "refc": ("REFC", "entire atmosphere (considered as a single layer)", "inst", (0, 16, 5, None, 200)),
+             "mslp": ("MSLET", "mean sea level", "inst", (0, 3, 192, None, 101))},
+}
+# HRRR and RRFS, read from every hourly file: highs and lows (HRRR has no max/min temperature record, so its hourly
+# temperature), lightning and hail (the largest of the six hourly values goes on each 6-hourly map)
+HOURLY = {
+    "hrrr": {"t2h": ("TMP", "2 m above ground", "inst", (0, 0, 0, None, 103)),
+             "ltngh": ("LTNG", "entire atmosphere", "inst", (0, 17, 192, None, 10)),
+             "hailh": ("HAIL", "surface", "max1", (0, 1, 31, 2, 1))},
+    "rrfs": {"tmaxh": ("TMAX", "2 m above ground", "max1", (0, 0, 4, 2, 103)),
+             "tminh": ("TMIN", "2 m above ground", "min1", (0, 0, 5, 3, 103)),
+             "ltngh": ("LTNG", "entire atmosphere", "max1", (0, 17, 192, 2, 10)),
+             "hailh": ("HAIL", "surface", "max1", (0, 1, 31, 2, 1))},
+}
+NEAREST = {"fcrain", "fcfrzr", "fcicep", "fcsnow"}  # yes/no flags: taken from the nearest 3-km point, never blended
+# RRFS lists several aerosols under MASSDEN at 8 m (dust, and averages of all of them); its smoke is the organic matter
+# (aerosol type 62010). HRRR lists only smoke there, with no aerosol type.
+EXTRA_LABEL = {("rrfs", "smoke"): "aerosol=Particulate organic matter dry"}
+AEROSOL = {("rrfs", "smoke"): 62010}
 GFS_INSTANT = {  # instantaneous records: short name -> (variable, level) in the .idx file
     "2t": ("TMP", "2 m above ground"),
     "2d": ("DPT", "2 m above ground"),
@@ -167,6 +268,9 @@ EXPECT_UNITS = {
     ("gfs", "tp"): "kg m**-2", ("gfs", "csnow"): "(Code table 4.222)", ("gfs", "2t"): "K", ("gfs", "2d"): "K",
     ("gfs", "10u"): "m s**-1", ("gfs", "10v"): "m s**-1", ("gfs", "gust"): "m s**-1", ("gfs", "sde"): "m",
     ("gfs", "pwat"): "kg m**-2", ("gfs", "tcc"): "%", ("gfs", "cape"): "J kg**-1",
+    ("ecmwf", "ptype"): "(Code table 4.201)", ("ecmwf", "tprate"): "kg m**-2 s**-1", ("ecmwf", "msl"): "Pa",
+    ("ecmwf", "lcc"): "(0 - 1)", ("ecmwf", "mcc"): "(0 - 1)", ("ecmwf", "hcc"): "(0 - 1)",
+    ("ecmwf", "mx2t3"): "K", ("ecmwf", "mn2t3"): "K", ("ecmwf", "mx2t6"): "K", ("ecmwf", "mn2t6"): "K",
     **{(m, s): u for m in ("ecmwf", "gfs")
        for s, u in (("t", "K"), ("r", "%"), ("u", "m s**-1"), ("v", "m s**-1"), ("sp", "Pa"))},
 }
@@ -179,6 +283,7 @@ def ident(key: str) -> tuple[str, int | None]:
 
 _local = threading.local()
 _bytes = {"ecmwf": 0, "gfs": 0, "hrrr": 0, "rrfs": 0}
+_hourly_bytes = {"hrrr": 0, "rrfs": 0}
 _lock = threading.Lock()
 
 
@@ -304,6 +409,30 @@ def ecmwf_ranges(run: dt.datetime, step: int) -> dict[str, tuple[int, int]]:
     return want
 
 
+def when_label(kind: str, step: int) -> set[str]:
+    """The .idx time labels a new record of this kind has at this step."""
+    if kind == "inst":
+        return {"anl" if step == 0 else f"{step} hour fcst"}
+    if kind == "t0":
+        return {"anl"} if step == 0 else set()
+    if kind == "acc":
+        return ({f"0-{step} hour acc fcst"} | ({f"0-{step // 24} day acc fcst"} if step % 24 == 0 else set())) if step else set()
+    span = 6 if kind.endswith("6") else 1
+    if step < span:
+        return set()
+    return {f"{step - span}-{step} hour {'max' if kind.startswith('max') else 'min'} fcst"}
+
+
+def match_new(model: str, recs: list[list[str]], spec: dict, step: int, found: dict[str, list[int]]) -> None:
+    """Add the rows of the new records (spec) found in an NCEP index to found."""
+    labels = {key: when_label(kind, step) for key, (_, _, kind, _) in spec.items()}
+    for i, r in enumerate(recs):
+        for key, (var, level, _, _) in spec.items():
+            extra = EXTRA_LABEL.get((model, key))
+            if r[3] == var and r[4] == level and r[5] in labels[key] and (not extra or (len(r) > 6 and r[6] == extra)):
+                found.setdefault(key, []).append(i)
+
+
 def gfs_ranges(run: dt.datetime, step: int) -> dict[str, tuple[int, int]]:
     """Byte ranges of the wanted records in one GFS file, from its text index (a record runs to the next record's
     offset). Each instantaneous record must match exactly once."""
@@ -328,6 +457,7 @@ def gfs_ranges(run: dt.datetime, step: int) -> dict[str, tuple[int, int]]:
                         found.setdefault(f"{p}{level[:-3]}", []).append(i)
             if var == "PRES" and level == "surface":
                 found.setdefault("sp", []).append(i)
+    match_new("gfs", recs, NCEP_NEW["gfs"], step, found)
     want = {}
     for short, rows in found.items():
         if len(rows) != 1:
@@ -360,6 +490,7 @@ def lam_ranges(model: str, run: dt.datetime, step: int) -> dict[str, tuple[int, 
                 found.setdefault("tp", []).append(i)
             elif var == LAM_SNOW[model]:
                 found.setdefault("snowwe", []).append(i)
+    match_new(model, recs, NCEP_NEW[model], step, found)
     want = {}
     for short, rows in found.items():
         if len(rows) != 1:
@@ -417,6 +548,13 @@ def fine_weights() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     return _weights
 
 
+def regrid_nearest(values: np.ndarray) -> np.ndarray:
+    """A 3-km field -> the fine grid, each point taking the nearest 3-km point's value (for yes/no flags)."""
+    i0, j0, wx, wy = fine_weights()
+    v = values.reshape(LAMBERT["Ny"], LAMBERT["Nx"])
+    return v[j0 + (wy >= 0.5), i0 + (wx >= 0.5)].astype(np.float64)
+
+
 def regrid(values: np.ndarray, missing: float | None) -> np.ndarray:
     """One 3-km field (the message's values, west to east within rows, south to north) -> the fine grid. A point
     next to a missing value is no data (NaN): RRFS's snow depth has none at a few lake points (Flaming Gorge). More than
@@ -437,6 +575,10 @@ def regrid(values: np.ndarray, missing: float | None) -> np.ndarray:
 
 def step_ok(model: str, short: str, step: int, sr: str) -> bool:
     """Whether a message's step range is the one this field should have at this step."""
+    if short in ("mx2t3", "mn2t3"):
+        return sr == f"{step - 3}-{step}"
+    if short in ("mx2t6", "mn2t6"):
+        return sr == f"{step - 6}-{step}"
     if short in ("tp", "sf", "snowwe"):
         return sr in ("0", "0-0") if step == 0 else sr == f"0-{step}"
     if short == "csnow":
@@ -451,6 +593,9 @@ def decode(model: str, buf: bytes, key: str, step: int) -> tuple[np.ndarray, str
     origin, spacing and scan direction are read from the message itself, and its field, pressure level (for a key
     like "t500"), step and units checked."""
     short, plevel = ident(key)
+    spec = NCEP_NEW.get(model, {}).get(key) or HOURLY.get(model, {}).get(key)
+    if spec:
+        return decode_new(model, buf, key, step, spec)
     if model in LAM:
         want, units = SNOW_WE[model] if key == "snowwe" else LAM_EXPECT[key]
     else:
@@ -510,6 +655,87 @@ def decode(model: str, buf: bytes, key: str, step: int) -> tuple[np.ndarray, str
     return box, info["stepRange"]
 
 
+def decode_new(model: str, buf: bytes, key: str, step: int, spec: tuple) -> tuple[np.ndarray, str]:
+    """One of the new GFS, HRRR or RRFS records: checked by its GRIB2 numbers, step range and grid, then cropped
+    (GFS) or regridded (HRRR, RRFS; flags from the nearest point)."""
+    _, _, kind, (disc, cat, num, stat, sfc) = spec
+    gid = eccodes.codes_new_from_message(buf)
+    try:
+        eccodes.codes_set(gid, "stepUnits", "h")
+        g = lambda k: eccodes.codes_get(gid, k)  # noqa: E731
+        got = (g("discipline"), g("parameterCategory"), g("parameterNumber"),
+               g("typeOfStatisticalProcessing") if eccodes.codes_is_defined(gid, "typeOfStatisticalProcessing") else None,
+               eccodes.codes_get_long(gid, "typeOfFirstFixedSurface"))  # a number, not its abbreviation ("sfc")
+        sr = g("stepRange")
+        aerosol = eccodes.codes_get_long(gid, "aerosolType") if eccodes.codes_is_defined(gid, "aerosolType") else None
+        if model in LAM:
+            lam = {k: g(k) for k in LAMBERT}
+        else:
+            geom = {k: g(k) for k in ("gridType", "Ni", "Nj", "latitudeOfFirstGridPointInDegrees",
+                                      "longitudeOfFirstGridPointInDegrees", "iDirectionIncrementInDegrees",
+                                      "jDirectionIncrementInDegrees", "iScansNegatively", "jScansPositively")}
+        bitmap = g("bitmapPresent")
+        values = eccodes.codes_get_values(gid)
+        missing = g("missingValue")
+    finally:
+        eccodes.codes_release(gid)
+    if got != (disc, cat, num, stat, sfc):
+        raise BadData(f"{model} {key} step {step}: GRIB2 numbers {got}, expected {(disc, cat, num, stat, sfc)}")
+    if (model, key) in AEROSOL and aerosol != AEROSOL[(model, key)]:
+        raise BadData(f"{model} {key} step {step}: aerosol type {aerosol}, expected {AEROSOL[(model, key)]}")
+    want_sr = {"inst": str(step), "t0": "0", "acc": f"0-{step}"}.get(kind) or f"{step - (6 if kind.endswith('6') else 1)}-{step}"
+    if sr != want_sr and not (kind in ("inst", "t0") and step == 0 and sr in ("0", "0-0")):
+        raise BadData(f"{model} {key} step {step}: step range {sr}, expected {want_sr}")
+    if model in LAM:
+        off = {k: v for k, v in lam.items()
+               if (abs(v - LAMBERT[k]) > 1e-6 if isinstance(LAMBERT[k], float) else v != LAMBERT[k])}
+        if off:
+            raise BadData(f"{model} {key}: not the 3-km grid ({off})")
+        if key in NEAREST:
+            return regrid_nearest(values), sr
+        return regrid(values, missing if bitmap else None), sr
+    if geom["gridType"] != "regular_ll" or abs(geom["iDirectionIncrementInDegrees"] - RES) > 1e-9:
+        raise BadData(f"{model} {key}: grid {geom['gridType']}, expected regular_ll {RES}")
+    grid = values.reshape(geom["Nj"], geom["Ni"])
+    lats = np.round(geom["latitudeOfFirstGridPointInDegrees"] + (1 if geom["jScansPositively"] else -1) * RES * np.arange(geom["Nj"]), 4)
+    lons = np.round(((geom["longitudeOfFirstGridPointInDegrees"] + (-1 if geom["iScansNegatively"] else 1) * RES
+                      * np.arange(geom["Ni"])) + 180) % 360 - 180, 4)
+    row = {v: i for i, v in enumerate(lats)}
+    col = {v: i for i, v in enumerate(lons)}
+    try:
+        box = grid[np.ix_([row[v] for v in LATS], [col[v] for v in LONS])].astype(np.float64)
+    except KeyError as e:
+        raise BadData(f"{model} {key}: grid has no point at {e}") from None
+    if bitmap and np.any(box == missing):
+        box[box == missing] = np.nan
+    return box, sr
+
+
+def daily(windows: list[tuple[int, int, np.ndarray]], steps: list[int], last: int, run: dt.datetime, how) -> np.ndarray:
+    """Each step's day's highest (how=np.max) or lowest value. A day runs 06z to 06z (11 PM to 11 PM MST), so its
+    windows end on the models' 00/06/12/18z boundaries; a step on a boundary belongs to the day that ends there.
+    windows: (start, end, grid) in hours since the run began (start == end: a value at that hour). A day the run
+    doesn't cover from end to end, or with a window missing, is no data."""
+    b0 = (6 - run.hour) % 24
+    shape = windows[0][2].shape
+    out = np.full((len(steps), *shape), np.nan)
+    days: dict[int, np.ndarray | None] = {}
+    for k, s in enumerate(steps):
+        ds = b0 + 24 * int(np.floor((s - b0 - 0.5) / 24))
+        if ds not in days:
+            de, grids = ds + 24, None
+            if ds >= 0 and de <= last:
+                inside = [g for a, b, g in windows if ds <= a and b <= de and b > ds]
+                cover = sum(b - a for a, b, _ in windows if ds <= a and b <= de and b > ds and b > a)
+                instants = sum(1 for a, b, _ in windows if a == b and ds < b <= de)
+                if inside and (cover == 24 or instants == 24) and not any(np.isnan(g).all() for g in inside):
+                    grids = how(np.stack(inside), axis=0)
+            days[ds] = grids
+        if days[ds] is not None:
+            out[k] = days[ds]
+    return out
+
+
 def window_hours(sr: str) -> int:
     a, _, b = sr.partition("-")
     return int(b) - int(a) if b else 0
@@ -526,6 +752,7 @@ def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], li
         shorts = (*GFS_INSTANT, "tp", "csnow", *XS_KEYS, "sp")
     else:
         shorts = (*LAM_INSTANT, "tcc", "tp", "snowwe")
+    shorts = (*shorts, *NCEP_NEW.get(model, {}))
     raw = {k: np.full((len(steps), ny, nx), np.nan) for k in shorts}
     windows = {k: [0] * len(steps) for k in ("10fg", "10fg3")}
 
@@ -548,12 +775,21 @@ def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], li
             need = {s for s in CORE[model] if not (step == 0 and s in ACCUMULATED)}
             if need - set(ranges[k]):
                 raise BadData(f"{model} step {step}: index lacks {sorted(need - set(ranges[k]))}")
-        jobs = [(k, step, short, rng) for k, step in enumerate(steps) for short, rng in ranges[k].items()]
+        jobs = [(k, step, short, rng) for k, step in enumerate(steps) for short, rng in ranges[k].items()
+                if not (step == 0 and short in ("mx2t3", "mn2t3", "mx2t6", "mn2t6"))]  # hour 0's index lists 0-3 h ones
         for k, short, box, sr in ex.map(one, jobs):
             if box is not None:
                 raw[short][k] = box
                 if short in windows:
                     windows[short][k] = window_hours(sr)
+        minmax3 = {}  # ECMWF: the highest and lowest temperature of the 3 hours before the in-between steps
+        if model == "ecmwf":
+            extra = list(ex.map(lambda st: (st, ecmwf_ranges(run, st)), ECMWF_MINMAX3_STEPS))
+            xjobs = [(st, st, key, rng[key]) for st, rng in extra for key in ("mx2t3", "mn2t3") if key in rng]
+            for st, key, box, _ in ex.map(one, xjobs):
+                if box is not None:
+                    minmax3[(key, st)] = box
+    hourly = fetch_hourly(model, run) if model in HOURLY else {}
 
     # accumulations are zero when a run begins
     for short in ACCUMULATED:
@@ -605,12 +841,28 @@ def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], li
         out["cloud"] = raw["tcc"]
         out["cape"] = raw["cape"]
 
+    try:  # the maps added 2026-12-21 never stop the update: anything that goes wrong is no data, with a warning
+        new_fields(model, run, steps, raw, out, minmax3 if model == "ecmwf" else {}, hourly)
+    except Exception as e:  # noqa: BLE001
+        warn(f"{model}: the added fields failed ({type(e).__name__}: {e}); written as no data")
+    for f in MODEL_FIELDS[model]:
+        if f not in out:
+            out[f] = np.full(out["temp"].shape, np.nan)
+
     for name in ("precip", "snow"):  # running totals never go down; packing noise can make them dip a hair
         a = out[name]
         dip = float((np.maximum.accumulate(a, axis=0) - a).max())
         if dip > 0.02:
             raise BadData(f"{model} {name}: running total drops by {dip:.3f} in")
         out[name] = np.maximum.accumulate(np.clip(a, 0, None), axis=0)
+    if "asnow" in out:  # the models' own snowfall depth: a running total too (a dip only warns: it's not core)
+        a = out["asnow"]
+        dip = float(np.nanmax(np.fmax.accumulate(a, axis=0) - a)) if np.isfinite(a).any() else 0.0
+        if dip > 0.2:
+            warn(f"{model} asnow: running total drops by {dip:.2f} in; held at its highest")
+        acc = np.fmax.accumulate(np.clip(a, 0, None), axis=0)
+        acc[np.isnan(a)] = np.nan  # a missing step stays missing
+        out["asnow"] = acc
     if model in LAM:
         return out, win, None
 
@@ -623,6 +875,128 @@ def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], li
         xs = {"xt": cube("t") - 273.15, "xr": np.clip(cube("r"), 0, 100), "xu": cube("u"), "xv": cube("v"),
               "xsp": raw["sp"][:n] / 100, "xt2": t2c, "xrh2": rh2, "xu10": raw["10u"][:n], "xv10": raw["10v"][:n]}
     return out, win, xs
+
+
+def fetch_hourly(model: str, run: dt.datetime) -> dict[str, np.ndarray]:
+    """HRRR's or RRFS's hourly records (HOURLY) from every hourly file -> {key: float32 [hour][row][col]}, hour 0
+    left as no data. A failed download stops the update; a record that fails its checks is no data for that hour."""
+    last = MODEL_STEPS[model][-1]
+    spec = HOURLY[model]
+    out = {k: np.full((last + 1, len(FINE_LATS), len(FINE_LONS)), np.nan, dtype=np.float32) for k in spec}
+
+    def ranges(h):  # a missing hourly file blanks only that hour's highs, lows, lightning and hail, not the model
+        try:
+            recs = [l.split(":") for l in get(lam_url(model, run, h, ".idx")).decode().splitlines() if l.strip()]
+        except Missing:
+            warn(f"{model} hour {h}: no file; its hourly values left out")
+            return h, {}
+        found: dict[str, list[int]] = {}
+        match_new(model, recs, spec, h, found)
+        offs = [int(r[1]) for r in recs]
+        return h, {k: (offs[rows[0]], offs[rows[0] + 1] - 1) for k, rows in found.items()
+                   if len(rows) == 1 and rows[0] + 1 < len(recs)}
+
+    def one(job):
+        h, key, rng = job
+        try:
+            buf = get(lam_url(model, run, h), rng)
+        except Missing:
+            warn(f"{model} hour {h} {key}: no file; left out")
+            return h, key, None
+        with _lock:
+            _hourly_bytes[model] += len(buf)
+        try:
+            return h, key, decode(model, buf, key, h)[0]
+        except Exception as e:  # noqa: BLE001
+            warn(f"{model} hour {h} {key}: {e}; left out")
+            return h, key, None
+
+    with cf.ThreadPoolExecutor(WORKERS[model]) as ex:
+        found = list(ex.map(ranges, range(1, last + 1)))
+        jobs = [(h, key, rng) for h, rngs in found for key, rng in rngs.items()]
+        for h, key, box in ex.map(one, jobs):
+            if box is not None:
+                out[key][h] = box
+    return out
+
+
+def new_fields(model: str, run: dt.datetime, steps: list[int], raw: dict, out: dict, minmax3: dict,
+               hourly: dict) -> None:
+    """The fields added 2026-12-21, in display units, into out."""
+    have = MODEL_FIELDS[model]
+    k_to_f = lambda a: (a - 273.15) * 9 / 5 + 32  # noqa: E731
+    last = steps[-1]
+    # rain or snow: the type falling at that hour and how hard (precipitation rate, inches an hour)
+    rate = raw["tprate"] if model == "ecmwf" else raw["prate"]
+    out["prate"] = np.clip(rate, 0, None) * 3600 * MM_TO_IN
+    if model == "ecmwf":
+        code = raw["ptype"]
+        ptype = np.full(code.shape, np.nan)
+        for c, t in ECMWF_PTYPE.items():
+            ptype[code == c] = t
+    else:  # four yes/no flags; freezing rain wins, then ice pellets or rain and snow together (a mix), then snow
+        fr, ip, sn, ra = (raw[k] >= 0.5 for k in ("fcfrzr", "fcicep", "fcsnow", "fcrain"))
+        ptype = np.where(fr, 4, np.where(ip | (sn & ra), 3, np.where(sn, 2, np.where(ra, 1, 0)))).astype(float)
+        ptype[np.isnan(raw["fcrain"]) | np.isnan(raw["fcsnow"])] = np.nan
+    falling = out["prate"] >= 0.001
+    untyped = falling & (ptype == 0)  # precipitating with no type given: by the temperature 2 m up
+    ptype[untyped] = np.where(raw["2t"][untyped] <= 273.15, 2, 1)
+    ptype[~falling & np.isfinite(ptype)] = 0
+    out["ptype"] = ptype
+    out["mslp"] = (raw["msl"] if model == "ecmwf" else raw["mslp"]) / 100
+    for f in ("lcc", "mcc", "hcc"):
+        out[f] = raw[f] * (100 if model == "ecmwf" else 1)
+    if "refc" in have:
+        out["refc"] = raw["refc"]
+    if "fzl" in have:  # the highest freezing level, in feet; at or under the model's ground: 0 ("at the ground")
+        terrain = raw["terrain"][0]
+        out["fzl"] = np.where(raw["fzl"] <= terrain, 0.0, raw["fzl"] * 3.28084)
+        out["fzl"][np.isnan(raw["fzl"])] = np.nan
+    if "vis" in have:
+        out["vis"] = raw["vis"] / 1609.344
+    if "smoke" in have:
+        out["smoke"] = raw["smoke"] * 1e9  # kg/m3 -> micrograms/m3
+    if "asnow" in have:
+        out["asnow"] = raw["asnow"] * M_TO_IN
+        out["asnow"][0] = 0.0
+    # highs and lows: each step's day (06z-06z) from the models' own highest and lowest temperatures
+    if model == "ecmwf":
+        hi = [(s - 3, s, minmax3[("mx2t3", s)]) for s in ECMWF_MINMAX3_STEPS if ("mx2t3", s) in minmax3]
+        lo = [(s - 3, s, minmax3[("mn2t3", s)]) for s in ECMWF_MINMAX3_STEPS if ("mn2t3", s) in minmax3]
+        for k, s in enumerate(steps):
+            if 0 < s <= 144:
+                hi.append((s - 3, s, raw["mx2t3"][k])); lo.append((s - 3, s, raw["mn2t3"][k]))
+            elif s > 144:
+                hi.append((s - 6, s, raw["mx2t6"][k])); lo.append((s - 6, s, raw["mn2t6"][k]))
+    elif model == "gfs":
+        hi = [(s - 6, s, raw["tmax6"][k]) for k, s in enumerate(steps) if s]
+        lo = [(s - 6, s, raw["tmin6"][k]) for k, s in enumerate(steps) if s]
+    elif model == "hrrr":
+        hi = lo = [(h, h, hourly["t2h"][h].astype(np.float64)) for h in range(1, last + 1)]
+    else:
+        hi = [(h - 1, h, hourly["tmaxh"][h].astype(np.float64)) for h in range(1, last + 1)]
+        lo = [(h - 1, h, hourly["tminh"][h].astype(np.float64)) for h in range(1, last + 1)]
+    out["tmax"] = k_to_f(daily(hi, steps, last, run, np.max))
+    out["tmin"] = k_to_f(daily(lo, steps, last, run, np.min))
+    # a day's high is never under a temperature the model gives for that day, nor its low over one (ECMWF's 3-hour
+    # maximum and minimum can sit up to about 1 °F inside its own 2 m temperature)
+    b0 = (6 - run.hour) % 24
+    for k, s in enumerate(steps):
+        if np.isfinite(out["tmax"][k]).any():
+            ds = b0 + 24 * int(np.floor((s - b0 - 0.5) / 24))
+            same = [j for j, x in enumerate(steps) if ds < x <= ds + 24]
+            out["tmax"][k] = np.fmax(out["tmax"][k], np.nanmax(out["temp"][same], axis=0))
+            out["tmin"][k] = np.fmin(out["tmin"][k], np.nanmin(out["temp"][same], axis=0))
+    # lightning and hail: the largest of the six hourly values before each step
+    for f, key in (("ltng", "ltngh"), ("hail", "hailh")):
+        if f in have:
+            a = np.full(out["temp"].shape, np.nan)
+            for k, s in enumerate(steps):
+                if s:
+                    hours = hourly[key][max(1, s - 5):s + 1]
+                    if not np.isnan(hours).all(axis=(1, 2)).any():
+                        a[k] = hours.max(axis=0)
+            out[f] = a * (M_TO_IN if f == "hail" else 1)
 
 
 # ---- which run -----------------------------------------------------------------------------------------------
@@ -666,7 +1040,7 @@ def write(run: dt.datetime, models: dict[str, tuple[dict, list[int], dict | None
     files, xfiles = {}, {}
     for model, (fields, _, xs) in models.items():
         files[model] = {}
-        jobs = [(n, fields[n], files) for n in FIELDS]
+        jobs = [(n, fields[n], files) for n in MODEL_FIELDS[model]]
         if xs is not None:
             xfiles[model] = {}
             jobs += [(n, xs[n], xfiles) for n in XS_FIELDS]
@@ -682,8 +1056,9 @@ def write(run: dt.datetime, models: dict[str, tuple[dict, list[int], dict | None
         "run": run.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "steps": STEPS,  # the time bar's steps; each model's own are in models
         "grid": {"west": WEST, "north": NORTH, "res": RES, "nx": len(LONS), "ny": len(LATS)},  # ECMWF's and GFS's
-        "fields": FIELDS,
+        "fields": FIELDS,  # each model's own are the keys of its files
         "scale": SCALE,
+        "ptypes": PTYPES,
         "units": UNITS,
         "nodata": NODATA,
         "gustWindow": {model: win for model, (_, win, _) in models.items()},  # hours before each step; 0 = at that hour
@@ -723,9 +1098,10 @@ def report(updated: bool) -> None:
 
 
 def summary(model: str, out: dict, win: list[int], xs: dict | None, seconds: float) -> str:
-    gaps = {n: int(np.isnan(out[n]).all(axis=(1, 2)).sum()) for n in FIELDS}
+    gaps = {n: int(np.isnan(out[n]).all(axis=(1, 2)).sum()) for n in MODEL_FIELDS[model]}
     last = MODEL_STEPS[model][-1]
-    text = (f"{model}: {_bytes[model] / 1e6:.0f} MB in {seconds:.0f} s; {last}-hour max precip "
+    hourly = f" (+{_hourly_bytes[model] / 1e6:.0f} MB hourly files)" if model in _hourly_bytes and _hourly_bytes[model] else ""
+    text = (f"{model}: {_bytes[model] / 1e6:.0f} MB{hourly} in {seconds:.0f} s; {last}-hour max precip "
             f"{out['precip'][-1].max():.2f} in, snow {out['snow'][-1].max():.1f} in; steps with no data: "
             f"{ {n: g for n, g in gaps.items() if g} or 'none'}; gust windows (h): {sorted(set(win))}")
     if xs is not None:

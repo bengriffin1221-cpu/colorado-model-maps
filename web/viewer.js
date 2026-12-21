@@ -68,7 +68,66 @@
       breaks: [100, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 3500, 4000, 5000], colors: PAL.warm,
       lut: [0, 8000, 1], title: "Instability (CAPE), joules per kilogram", caption: "max",
       none: "no instability in Colorado" },
+    // added 2026-12-21: not every model has every one (the model names grey out where it doesn't)
+    ptype: { name: "Rain or snow", fields: ["prate", "ptype"], kind: "now", draw: "ptype", unit: "in/hr", digits: 2,
+      floor: true, breaks: [0.005, 0.03, 0.1, 0.25], lut: [0, 5, 0.0005], caption: "max",
+      title: "Rain or snow falling at that hour, inches of water an hour", none: "no rain or snow falling in Colorado" },
+    feels: { name: "Feels like", fields: ["temp", "dewpt", "wind"], derive: "feels", kind: "now", unit: "°F", digits: 0,
+      floor: false, breaks: tempBreaks, colors: [...PAL.cold].reverse().concat([PAL.neutral], PAL.warm), lut: [-90, 150, 0.1],
+      title: "Feels like, °F: wind chill when it's cold and windy, heat index when it's hot and humid", caption: "range" },
+    tmax: { name: "Highs", fields: ["tmax"], kind: "day", word: "High", unit: "°F", digits: 0, floor: false,
+      breaks: tempBreaks, colors: [...PAL.cold].reverse().concat([PAL.neutral], PAL.warm), lut: [-60, 130, 0.1],
+      title: "The day's high, °F", caption: "range" },
+    tmin: { name: "Lows", fields: ["tmin"], kind: "day", word: "Low", unit: "°F", digits: 0, floor: false,
+      breaks: tempBreaks, colors: [...PAL.cold].reverse().concat([PAL.neutral], PAL.warm), lut: [-60, 130, 0.1],
+      title: "The day's low, °F", caption: "range" },
+    fzl: { name: "Freezing level", fields: ["fzl"], kind: "now", unit: "ft", digits: 0, floor: false,
+      breaks: [4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000, 14000], firstLabel: "ground",
+      colors: [...PAL.cold].reverse().slice(0, 12), lut: [0, 25000, 1], caption: "range",
+      title: "Freezing level, feet above sea level (above it, it's below freezing)", ground: true }, // 0: at the ground
+    lcc: { name: "Low clouds", fields: ["lcc"], kind: "now", unit: "%", digits: 0, floor: true,
+      breaks: [10, 20, 30, 40, 50, 60, 70, 80, 90], colors: PAL.cloud, lut: [0, 100, 0.1],
+      title: "Low clouds, % of the sky", caption: "mean" },
+    mcc: { name: "Middle clouds", fields: ["mcc"], kind: "now", unit: "%", digits: 0, floor: true,
+      breaks: [10, 20, 30, 40, 50, 60, 70, 80, 90], colors: PAL.cloud, lut: [0, 100, 0.1],
+      title: "Middle clouds, % of the sky", caption: "mean" },
+    hcc: { name: "High clouds", fields: ["hcc"], kind: "now", unit: "%", digits: 0, floor: true,
+      breaks: [10, 20, 30, 40, 50, 60, 70, 80, 90], colors: PAL.cloud, lut: [0, 100, 0.1],
+      title: "High clouds, % of the sky", caption: "mean" },
+    vis: { name: "Visibility", fields: ["vis"], kind: "now", unit: "mi", digits: 1, floor: false,
+      breaks: [0.25, 0.5, 1, 2, 3, 5, 7, 10], colors: [...PAL.cloud].reverse().slice(0, 8).concat([null]), lut: [0, 100, 0.01],
+      title: "Visibility, miles (clear: 10 or more)", caption: "min", none: "no fog or haze in Colorado" },
+    refc: { name: "Radar", fields: ["refc"], kind: "now", unit: "dBZ", digits: 0, floor: true,
+      breaks: [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65], colors: PAL.precip.slice(1), lut: [-40, 90, 0.1],
+      title: "Simulated radar: the strongest echo over each spot, dBZ", caption: "max", none: "no radar echoes in Colorado" },
+    pressure: { name: "Pressure", fields: ["precip"], lines: "mslp", kind: "window", unit: "in", digits: 2, floor: true,
+      breaks: [0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2], colors: PAL.precip, lut: [0, 4, 0.001],
+      title: "Lines: sea-level pressure every 4 mb · shading: inches of precipitation in 6 hours", caption: "max" },
+    ltng: { name: "Lightning", fields: ["ltng"], kind: "max6", unit: "flashes", digits: 2, floor: true,
+      breaks: [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2], colors: [1, 3, 4, 6, 7, 9, 10, 12].map(i => PAL.warm[i]),
+      lut: [0, 60, 0.001], caption: "max", none: "no lightning in Colorado",
+      title: "Lightning, the most in the 6 hours before: flashes per square km in 5 minutes (the model's estimate)" },
+    hail: { name: "Hail", fields: ["hail"], kind: "max6", unit: "in", digits: 2, floor: true,
+      breaks: [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3], colors: [1, 3, 4, 6, 7, 9, 10, 12].map(i => PAL.cold[i]),
+      lut: [0, 10, 0.005], caption: "max", none: "no hail in Colorado",
+      title: "Largest hail in the 6 hours before, inches" },
+    smoke: { name: "Smoke", fields: ["smoke"], kind: "now", unit: "µg/m³", digits: 0, floor: true,
+      breaks: [2, 5, 9, 20, 35, 55, 125], colors: PAL.smoke, lut: [0, 3000, 0.1], caption: "max",
+      title: "Smoke near the ground, micrograms per cubic meter", none: "no smoke in Colorado" },
+    asnow: { name: "Snowfall, the models' own ratio", fields: ["asnow"], kind: "total", unit: "in", digits: 1, floor: true,
+      breaks: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24, 36, 48], colors: PAL.snow, lut: [0, 200, 0.01], caption: "max",
+      title: "Inches of snow, at each model's own snow-to-water ratio", none: "no snow in Colorado" },
   };
+  // menu entries that hold more than one map: the choice between them shows under the row of maps
+  const GROUPS = {
+    highlow: { items: [["tmax", "Highs"], ["tmin", "Lows"]] },
+    clouds: { items: [["cloud", "All"], ["lcc", "Low"], ["mcc", "Middle"], ["hcc", "High"]] },
+  };
+  const groupOf = product => Object.keys(GROUPS).find(g => GROUPS[g].items.some(([q]) => q === product));
+  const lastInGroup = {};               // each group's map last shown, to come back to
+  const unavailable = new Set();        // maps no model has this run (HRRR and RRFS out, say)
+  const PTYPE_WORDS = ["none", "rain", "snow", "a mix or ice pellets", "freezing rain"];
+  const PTYPE_RAMPS = [null, "rain", "snow", "ice", "ice"]; // freezing rain shares the mix color; the card names it
 
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -99,7 +158,12 @@
   }
 
   function buildLut(p) {
-    const [lo, hi, step] = p.lut, n = Math.round((hi - lo) / step) + 1, cols = p.colors.map(hexToU32);
+    if (p.draw === "ptype") { // one table per kind, each over the same rate bins
+      p.subs = PTYPE_RAMPS.map(r => r && Object.assign({ breaks: p.breaks, floor: true, lut: p.lut, colors: PAL.ptype[r] }));
+      p.subs.forEach(q => q && buildLut(q));
+      p.colors = PAL.ptype.rain;
+    }
+    const [lo, hi, step] = p.lut, n = Math.round((hi - lo) / step) + 1, cols = p.colors.map(c => c ? hexToU32(c) : 0);
     p.lutArr = new Uint32Array(n);
     for (let i = 0; i < n; i++) {
       const b = binOf(p, lo + i * step);
@@ -124,13 +188,16 @@
     return DATA[model][field];
   }
 
+  const needs = product => [...PRODUCTS[product].fields, ...(PRODUCTS[product].lines ? [PRODUCTS[product].lines] : [])];
+  const has = (model, product) => needs(product).every(f => M.models[model] && M.models[model].files[f]);
+
   function ensure(product) { // fetch the files a map needs (the shown models', and ECMWF's and GFS's for the card)
-    const jobs = cardModels().flatMap(m => PRODUCTS[product].fields.map(f => load(m, f))).filter(x => x instanceof Promise);
+    const jobs = cardModels().flatMap(m => needs(product).map(f => load(m, f))).filter(x => x instanceof Promise);
     if (jobs.length) Promise.all(jobs).then(() => { if (state.product === product) redraw(true); });
   }
 
   function status(model, product) { // "ready", "loading" or "failed"
-    const have = PRODUCTS[product].fields.map(f => DATA[model][f]);
+    const have = needs(product).map(f => DATA[model][f]);
     if (have.some(x => x === "failed")) return "failed";
     return have.every(x => x instanceof Int16Array) ? "ready" : "loading";
   }
@@ -148,7 +215,20 @@
     let out = null;
     if (p.kind !== "window" || kk > 0) {
       out = new Float32Array(n);
-      if (p.derive === "rh") { // relative humidity over liquid water from temperature and dew point (Magnus)
+      if (p.draw === "ptype") { // the rate, with each point's kind beside it (nearest point, never blended)
+        const r = at("prate", kk), t = at("ptype", kk), sr = sc("prate");
+        out.type = new Uint8Array(n);
+        for (let i = 0; i < n; i++) {
+          if (r[i] === ND || t[i] === ND) { out[i] = NaN; continue; }
+          out[i] = r[i] * sr; out.type[i] = t[i];
+        }
+      } else if (p.derive === "feels") { // NWS wind chill (cold and windy) or heat index (hot and humid)
+        const t = at("temp", kk), d = at("dewpt", kk), w = at("wind", kk), st = sc("temp"), sd = sc("dewpt"), sw = sc("wind");
+        for (let i = 0; i < n; i++) {
+          if (t[i] === ND || d[i] === ND || w[i] === ND) { out[i] = NaN; continue; }
+          out[i] = feelsLike(t[i] * st, d[i] * sd, w[i] * sw);
+        }
+      } else if (p.derive === "rh") { // relative humidity over liquid water from temperature and dew point (Magnus)
         const t = at("temp", kk), d = at("dewpt", kk), st = sc("temp"), sd = sc("dewpt");
         for (let i = 0; i < n; i++) {
           if (t[i] === ND || d[i] === ND) { out[i] = NaN; continue; }
@@ -170,11 +250,44 @@
     return out;
   }
 
-  function sample(vals, g, lon, lat) { // bilinear on grid g, as the map draws it
+  function feelsLike(T, Td, V) { // °F, °F, mph -> °F. Wind chill: T <= 50 and V > 3 (NWS 2001). Heat index: when the
+    if (T <= 50 && V > 3) {        // simple formula averaged with T reaches 80, Rothfusz's regression with NWS's
+      const v = Math.pow(V, 0.16); // two adjustments. Otherwise the temperature.
+      return Math.min(T, 35.74 + 0.6215 * T - 35.75 * v + 0.4275 * T * v);
+    }
+    if (T < 70) return T;
+    const Tc = (T - 32) * 5 / 9, Dc = (Td - 32) * 5 / 9;
+    const RH = Math.min(100, 100 * Math.exp(17.625 * Dc / (243.04 + Dc) - 17.625 * Tc / (243.04 + Tc)));
+    const simple = 0.5 * (T + 61 + (T - 68) * 1.2 + RH * 0.094);
+    if ((simple + T) / 2 < 80) return Math.max(T, simple);
+    let hi = -42.379 + 2.04901523 * T + 10.14333127 * RH - 0.22475541 * T * RH - 0.00683783 * T * T
+      - 0.05481717 * RH * RH + 0.00122874 * T * T * RH + 0.00085282 * T * RH * RH - 0.00000199 * T * T * RH * RH;
+    if (RH < 13 && T >= 80 && T <= 112) hi -= (13 - RH) / 4 * Math.sqrt((17 - Math.abs(T - 95)) / 17);
+    else if (RH > 85 && T >= 80 && T <= 87) hi += (RH - 85) / 10 * (87 - T) / 5;
+    return hi;
+  }
+
+  function groundBlend(vals, b0, b1, i0, wx, wy) { // 0 ("at the ground") if the nearest of the four points is;
+    const c = [vals[b0 + i0], vals[b0 + i0 + 1], vals[b1 + i0], vals[b1 + i0 + 1]]; // else the heights among them,
+    const w = [(1 - wx) * (1 - wy), wx * (1 - wy), (1 - wx) * wy, wx * wy];      // blended
+    const near = c[(wx < 0.5 ? 0 : 1) + (wy < 0.5 ? 0 : 2)];
+    if (near !== near || near === 0) return near;
+    let sum = 0, ws = 0;
+    for (let i = 0; i < 4; i++) if (c[i] > 0) { sum += c[i] * w[i]; ws += w[i]; }
+    return ws ? sum / ws : NaN;
+  }
+
+  function nearestIndex(g, lon, lat) { // the grid point nearest a place, or -1 outside the grid
+    const i = Math.round((lon - g.west) / g.dlon), j = Math.round((g.north - lat) / g.dlat);
+    return i < 0 || j < 0 || i >= g.nx || j >= g.ny ? -1 : j * g.nx + i;
+  }
+
+  function sample(vals, g, lon, lat, ground) { // bilinear on grid g, as the map draws it
     const fi = (lon - g.west) / g.dlon, fj = (g.north - lat) / g.dlat;
     const i0 = Math.floor(fi), j0 = Math.floor(fj);
     if (!(vals instanceof Float32Array) || i0 < 0 || j0 < 0 || i0 >= g.nx - 1 || j0 >= g.ny - 1) return NaN;
     const wx = fi - i0, wy = fj - j0, b0 = j0 * g.nx + i0, b1 = b0 + g.nx;
+    if (ground) return groundBlend(vals, j0 * g.nx, (j0 + 1) * g.nx, i0, wx, wy);
     const top = vals[b0] + (vals[b0 + 1] - vals[b0]) * wx, bot = vals[b1] + (vals[b1 + 1] - vals[b1]) * wx;
     return top + (bot - top) * wy;
   }
@@ -186,6 +299,13 @@
       case "%": return `${Math.round(v)}%`;
       case "mph": return `${Math.round(v)} mph`;
       case "J/kg": return `${Math.round(v).toLocaleString("en-US")} J/kg`;
+      case "in/hr": return `${v.toFixed(2)} in/hr`;
+      case "dBZ": return v < 5 ? "none" : `${Math.round(v)} dBZ`;
+      case "mb": return `${Math.round(v)} mb`;
+      case "ft": return v < 1 ? "at the ground" : `${(Math.round(v / 100) * 100).toLocaleString("en-US")} ft`;
+      case "mi": return v >= 10 ? "10+ mi" : `${v.toFixed(v < 1 ? 2 : 1)} mi`;
+      case "µg/m³": return `${Math.round(v)} µg/m³`;
+      case "flashes": return v < 0.005 ? "none" : v.toFixed(2);
       default: return `${v.toFixed(p.digits)} in`;
     }
   }
@@ -214,10 +334,18 @@
   const runTime = () => new Date(M.run);
   const validTime = k => new Date(runTime().getTime() + M.steps[k] * 3600e3);
 
+  const tDayLong = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" });
+  function dayOf(k) { // the day a step's high or low is for: days run 06z to 06z (11 PM to 11 PM MST), and a step on
+    const b0 = (6 - runTime().getUTCHours() + 24) % 24, s = M.steps[k]; // the boundary belongs to the day ending there
+    const ds = b0 + 24 * Math.floor((s - b0 - 0.5) / 24);
+    return tDayLong.format(new Date(runTime().getTime() + (ds + 12) * 3600e3));
+  }
+
   function whenText() {
     const p = PRODUCTS[state.product], t = tFull.format(validTime(state.k)), h = M.steps[state.k];
     if (p.kind === "window" && state.k === 0) return `Hour 0 · 6-hour totals start at hour 6`;
-    const lead = p.kind === "total" ? "Through " : p.kind === "window" ? "6 hours to " : "";
+    if (p.kind === "day") return `${p.word} on ${dayOf(state.k)} · hour ${h}`;
+    const lead = p.kind === "total" ? "Through " : p.kind === "window" || p.kind === "max6" ? "6 hours to " : "";
     return `${lead}${t} · hour ${h}`;
   }
 
@@ -295,6 +423,46 @@
         rj[y] = j0 >= 0 && j0 < g.ny - 1 ? j0 : -1; rw[y] = fj - j0;
       }
       const lut = p.lutArr, lo = p.lutLo, inv = p.lutInv, top = p.lutMax, nx = g.nx;
+      if (p.ground) { // freezing level: "at the ground" (0) comes from the nearest point; heights blend only with heights
+        for (let y = 0; y < H; y++) {
+          const j0 = rj[y];
+          if (j0 < 0) continue;
+          const wy = rw[y], b0 = j0 * nx, b1 = b0 + nx, row = y * W;
+          for (let x = 0; x < W; x++) {
+            const i0 = ci[x];
+            if (i0 < 0) continue;
+            const v = groundBlend(vals, b0, b1, i0, cw[x], wy);
+            if (v !== v) continue;
+            let idx = ((v - lo) * inv + 0.5) | 0;
+            if (idx < 0) idx = 0; else if (idx > top) idx = top;
+            px[row + x] = lut[idx];
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return;
+      }
+      if (p.draw === "ptype") { // the rate blended between points; the kind from the nearest point
+        const type = vals.type, luts = p.subs.map(q => q && q.lutArr);
+        for (let y = 0; y < H; y++) {
+          const j0 = rj[y];
+          if (j0 < 0) continue;
+          const wy = rw[y], b0 = j0 * nx, b1 = b0 + nx, row = y * W, jn = wy < 0.5 ? b0 : b1;
+          for (let x = 0; x < W; x++) {
+            const i0 = ci[x];
+            if (i0 < 0) continue;
+            const wx = cw[x];
+            const a = vals[b0 + i0], b = vals[b0 + i0 + 1], cc = vals[b1 + i0], dd = vals[b1 + i0 + 1];
+            const t = a + (b - a) * wx, u = cc + (dd - cc) * wx, v = t + (u - t) * wy;
+            const k = type[jn + (wx < 0.5 ? i0 : i0 + 1)];
+            if (v !== v || !k) continue;
+            let idx = ((v - lo) * inv + 0.5) | 0;
+            if (idx < 0) idx = 0; else if (idx > top) idx = top;
+            px[row + x] = luts[k][idx];
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return;
+      }
       for (let y = 0; y < H; y++) {
         const j0 = rj[y];
         if (j0 < 0) continue;
@@ -367,11 +535,22 @@
     if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
 
     const s = S(), tier = s < 80 ? 0 : s < 170 ? 1 : 2;
-    ctx.font = `600 12px ${DISPLAY}`;
-    for (const t of m.note ? [] : GEO.towns) { // a map with a note (nothing to show) holds only the note
-      if (tier === 0 ? !MAJOR.has(t.name) : t.tier > tier) continue;
+    const shownTowns = (m.note ? [] : GEO.towns).filter(t => {
+      if (tier === 0 ? !MAJOR.has(t.name) : t.tier > tier) return false;
       const x = X(t.lon), y = Y(t.lat);
-      if (x < -40 || x > view.W + 40 || y < -12 || y > view.H + 12) continue;
+      return !(x < -40 || x > view.W + 40 || y < -12 || y > view.H + 12);
+    });
+    ctx.font = `600 12px ${DISPLAY}`;
+    const townBoxes = shownTowns.map(t => { // each town's dot and name, as boxes the isobar labels keep clear of
+      const x = X(t.lon), y = Y(t.lat), w = ctx.measureText(t.name).width;
+      const x0 = t.side === "l" ? x - 8 - w : t.side === "r" ? x - 4 : x - w / 2 - 4;
+      const yc = y + (t.side === "a" ? -11 : t.side === "b" ? 11 : 0);
+      return [Math.min(x0, x - 4), yc - 8, Math.max(x0 + w + 12, x + 4), yc + 8];
+    });
+    if (PRODUCTS[state.product].lines && !m.note) drawIsobars(ctx, m, townBoxes);
+    ctx.font = `600 12px ${DISPLAY}`;
+    for (const t of shownTowns) { // a map with a note (nothing to show) holds only the note
+      const x = X(t.lon), y = Y(t.lat);
       ctx.beginPath(); ctx.arc(x, y, 2.7, 0, 2 * Math.PI);
       ctx.fillStyle = INK; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = PAPER; ctx.stroke();
       const side = t.side, tx = x + (side === "l" ? -6 : side === "r" ? 6 : 0), ty = y + (side === "a" ? -11 : side === "b" ? 11 : 0);
@@ -397,6 +576,79 @@
       ctx.strokeStyle = PAPER; ctx.lineWidth = 3.5; ctx.stroke();
       ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke();
     }
+  }
+
+  const isoCache = new Map();          // "model|step" -> isobar segments in lon/lat, by level
+  function isobars(model, k) { // sea-level pressure every 4 mb, from the model's field, smoothed first on the 3-km grid
+    const kk = KI[model][k], key = `${model}|${kk}`, F = DATA[model].mslp;
+    if (kk < 0 || !(F instanceof Int16Array)) return null;
+    if (isoCache.has(key)) return isoCache.get(key);
+    const g = GR[model], n = g.nx * g.ny, s = 1 / M.scale.mslp, raw = F.subarray(kk * n, (kk + 1) * n);
+    let a = new Float32Array(n);
+    for (let i = 0; i < n; i++) a[i] = raw[i] === M.nodata ? NaN : raw[i] * s;
+    const r = Math.max(1, Math.round(0.12 / g.dlat / 2)); // 7 points (about 0.2°) on the 3-km grid, 3 on 0.25°:
+    a = boxBlur(a, g.nx, g.ny, r);                         // sea-level pressure is wiggly over the Rockies
+    let lo = Infinity, hi = -Infinity;
+    for (const v of a) if (v === v) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    const levels = [];
+    for (let L = Math.ceil(lo / 4) * 4; L <= hi; L += 4) {
+      const segs = contour(a, g.nx, g.ny, L).map(([p, q]) => [
+        [g.west + p[0] * g.dlon, g.north - p[1] * g.dlat], [g.west + q[0] * g.dlon, g.north - q[1] * g.dlat]]);
+      if (segs.length) levels.push({ L, segs });
+    }
+    if (isoCache.size > 200) isoCache.clear();
+    isoCache.set(key, levels);
+    return levels;
+  }
+
+  function boxBlur(a, nx, ny, r) { // a square mean of side 2r+1, skipping no-data, in two passes
+    const tmp = new Float32Array(a.length), out = new Float32Array(a.length);
+    for (let pass = 0; pass < 2; pass++) {
+      const src = pass ? tmp : a, dst = pass ? out : tmp;
+      for (let j = 0; j < ny; j++) {
+        for (let i = 0; i < nx; i++) {
+          let sum = 0, c = 0;
+          for (let d = -r; d <= r; d++) {
+            const ii = pass ? i : i + d, jj = pass ? j + d : j;
+            if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+            const v = src[jj * nx + ii];
+            if (v === v) { sum += v; c++; }
+          }
+          dst[j * nx + i] = c ? sum / c : NaN;
+        }
+      }
+    }
+    return out;
+  }
+
+  function drawIsobars(ctx, m, avoid) {
+    const levels = isobars(m.model, state.k);
+    if (!levels) return;
+    ctx.save();
+    ctx.strokeStyle = "rgba(15,15,14,0.78)"; ctx.lineWidth = 1.15; ctx.lineCap = "round";
+    ctx.beginPath();
+    for (const { segs } of levels) for (const [p, q] of segs) { ctx.moveTo(X(p[0]), Y(p[1])); ctx.lineTo(X(q[0]), Y(q[1])); }
+    ctx.stroke();
+    // one label per line, on the segment nearest the middle of the view that is clear of town names and of the
+    // labels already placed
+    ctx.font = `500 10.5px ${MONO}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const cx = view.W / 2, cy = view.H / 2, placed = [...avoid];
+    const clear = (x, y) => placed.every(([a, b, c, d]) => x + 17 < a || x - 17 > c || y + 7 < b || y - 7 > d);
+    for (const { L, segs } of levels) {
+      let best = null, bd = Infinity;
+      for (const [p, q] of segs) {
+        const x = (X(p[0]) + X(q[0])) / 2, y = (Y(p[1]) + Y(q[1])) / 2;
+        if (x < 18 || y < 10 || x > view.W - 18 || y > view.H - 10 || !clear(x, y)) continue;
+        const d = Math.abs(x - cx) + Math.abs(y - cy) * 1.4;
+        if (d < bd) { bd = d; best = [x, y]; }
+      }
+      if (!best) continue;
+      placed.push([best[0] - 17, best[1] - 7, best[0] + 17, best[1] + 7]);
+      const label = String(L);
+      ctx.lineWidth = 3.4; ctx.strokeStyle = "rgba(242,242,238,0.95)"; ctx.strokeText(label, best[0], best[1]);
+      ctx.fillStyle = INK; ctx.fillText(label, best[0], best[1]);
+    }
+    ctx.restore();
   }
 
   function extremes(vals, g) { // highest, lowest and average grid points inside Colorado; null if none has data
@@ -449,13 +701,15 @@
 
   function mapNote(m) { // what a map with nothing to show says instead ("" when it has something)
     const p = PRODUCTS[state.product], vals = frame(m.model, state.product, state.k);
+    if (p.kind === "day" && vals !== "beyond" && !dayOK(m.model, state.k)) return `${M.models[m.model].name}'s run doesn't cover all of this day`;
     if (vals === "beyond") return `${M.models[m.model].name} runs to hour ${lastHour(m.model)}`;
     if (vals === "loading") return "Loading…";
     if (vals === "failed") return "This map didn't load";
     if (vals === null) return p.kind === "window" && state.k === 0 ? "6-hour totals start at hour 6" : "No data at this hour";
     const e = extremes(vals, GR[m.model]);
     if (!e) return "No data in Colorado";
-    if (p.none && e.hi < p.breaks[0]) return p.none[0].toUpperCase() + p.none.slice(1); // "No snow in Colorado"
+    const nothing = p.caption === "min" ? e.lo >= p.breaks[p.breaks.length - 1] : e.hi < p.breaks[0];
+    if (p.none && nothing) return p.none[0].toUpperCase() + p.none.slice(1); // "No snow in Colorado"
     return "";
   }
 
@@ -469,6 +723,7 @@
     if (!e) return "no data in Colorado";
     if (p.caption === "range") return `${fmt(p, e.lo)} (${near(e.loAt)}) to ${fmt(p, e.hi)} (${near(e.hiAt)})`;
     if (p.caption === "mean") return `Colorado average ${fmt(p, e.mean)}`;
+    if (p.caption === "min") return e.lo >= p.breaks[p.breaks.length - 1] ? p.none : `lowest in Colorado ${fmt(p, e.lo)} · ${near(e.loAt)}`;
     if (p.none && e.hi < p.breaks[0]) return p.none;
     return `most in Colorado ${fmt(p, e.hi)} · ${near(e.hiAt)}`;
   }
@@ -503,18 +758,30 @@
     $("#when").innerHTML = `${when}${hr ? ` <span class="hr">· ${hr}</span>` : ""}`;
     for (const m of maps) {
       if (!m.model) continue;
-      for (const b of $$(".tabs button", m.el)) b.setAttribute("aria-pressed", String(b.dataset.v === m.model));
+      for (const b of $$(".tabs button", m.el)) {
+        const mm = b.dataset.v, ok = MODELS.includes(mm) && has(mm, state.product);
+        b.setAttribute("aria-pressed", String(mm === m.model));
+        b.disabled = !ok;
+        b.title = !MODELS.includes(mm) ? b.title : ok ? M.models[mm].about : `No ${p.name.toLowerCase()} map from ${mm.toUpperCase()}`;
+      }
       const label = tag(m);
       $(".tag", m.el).textContent = label;
       $(".tag", m.el).hidden = !label;
       m.ink.setAttribute("aria-label", `${M.models[m.model].name} ${p.name.toLowerCase()}, ${whenText()}: ${caption(m)}`);
     }
-    for (const b of $$("#product button")) b.setAttribute("aria-pressed", String(b.dataset.v === state.product));
-    const more = $("#more"), inMore = [...more.options].some(o => o.value && o.value === state.product);
-    more.value = inMore ? state.product : "";
+    const grp = groupOf(state.product), entry = grp || state.product;
+    for (const b of $$("#product button")) b.setAttribute("aria-pressed", String(b.dataset.v === entry));
+    const more = $("#more"), inMore = [...more.options].some(o => o.value && o.value === entry);
+    more.value = inMore ? entry : "";
+    const vr = $("#variants");
+    vr.hidden = !grp;
+    if (grp) {
+      vr.innerHTML = GROUPS[grp].items.map(([q, word]) => `<button type="button" data-v="${q}" data-label="${word}" `
+        + `aria-pressed="${q === state.product}"${unavailable.has(q) ? " disabled" : ""}>${word}</button>`).join("");
+    }
     more.classList.toggle("on", inMore);
     fitMore();
-    $("#compare").setAttribute("aria-pressed", String(state.models.length === 2));
+    $("#compare").setAttribute("aria-pressed", String(SHOWN.length === 2));
     $(".zoom .home").hidden = view.k <= 1.001;
     if (hover) card();
     towns();
@@ -524,13 +791,16 @@
   }
 
   function legendHTML(p, words) {
+    if (p.draw === "ptype") return ptypeLegend(p);
     const dense = p.colors.length > 16; // the temperature scales: label the edges that are multiples of 10
     const bins = p.colors.map((c, i) => {
       const edge = p.floor ? p.breaks[i] : i === 0 ? null : p.breaks[i - 1];
       const show = edge !== null && (!dense || edge % 10 === 0);
       const thin = !dense && i % 2 === 1;
-      const label = show ? edge.toLocaleString("en-US").replace("-", "−") : "&nbsp;";
-      return `<div class="lg-bin${thin ? " thin" : ""}"><i style="background:${c}"></i><span>${label}</span></div>`;
+      const label = i === 0 && p.firstLabel ? p.firstLabel : show ? edge.toLocaleString("en-US").replace("-", "−") : "&nbsp;";
+      const box = c ? `<i style="background:${c}"></i>` : `<i class="clear"></i>`;
+      const cls = `${thin ? " thin" : ""}${i === 0 && p.firstLabel ? " first" : ""}`; // a word there needs the room
+      return `<div class="lg-bin${cls}">${box}<span>${label}</span></div>`;
     });
     const note = words ? `<div class="lg-note">${words}</div>` : "";
     return `<div class="lg-title">${p.title}</div><div class="lg-row">${bins.join("")}</div>${note}`;
@@ -543,13 +813,31 @@
     sel.style.width = `${Math.ceil(c.measureText(opt ? opt.text : "More").width) + 18}px`;
   }
 
+  function ptypeLegend(p) { // three rows (rain, snow, a mix or ice) of four rate steps, the rates under the last
+    const rows = [["Rain", "rain"], ["Snow", "snow"], ["Mix or ice", "ice"]].map(([word, r]) =>
+      `<span class="lg-kind">${word}</span>${PAL.ptype[r].map(c => `<i style="background:${c}"></i>`).join("")}`).join("");
+    const ticks = `<span></span>${p.breaks.map(b => `<span>${b}</span>`).join("")}`;
+    return `<div class="lg-title">${p.title}</div><div class="lg-grid">${rows}${ticks}</div>`;
+  }
+
   function legend() {
     $("#legend").innerHTML = legendHTML(PRODUCTS[state.product], "");
   }
 
   function valueAt(p, model, lon, lat) { // a model's value at a place, in words, as the card and the table give it
     const vals = frame(model, state.product, state.k);
-    return vals === "beyond" ? `ends hour ${lastHour(model)}` : fmt(p, sample(vals, GR[model], lon, lat));
+    if (vals === "beyond") return `ends hour ${lastHour(model)}`;
+    const v = sample(vals, GR[model], lon, lat, p.ground);
+    if (p.draw === "ptype" && vals instanceof Float32Array) { // the kind at the nearest point, as the map colors it
+      const i = nearestIndex(GR[model], lon, lat), k = i < 0 ? 0 : vals.type[i];
+      return !(v >= p.breaks[0]) || !k ? "none" : `${PTYPE_WORDS[k]} ${fmt(p, v)}`;
+    }
+    if (p.lines && vals instanceof Float32Array) { // the shading and the pressure
+      const F = DATA[model][p.lines], kk = KI[model][state.k], g = GR[model], n = g.nx * g.ny;
+      const i = nearestIndex(g, lon, lat), raw = i < 0 ? M.nodata : F[kk * n + i];
+      return `${fmt(p, v)} · ${raw === M.nodata ? "–" : `${Math.round(raw / M.scale.mslp)} mb`}`;
+    }
+    return fmt(p, v);
   }
 
   function card() {
@@ -581,52 +869,89 @@
 
   // ---- controls ----------------------------------------------------------------------------------------------
 
-  function setK(k) { // the 6-hour map has nothing at hour 0, so its time starts at hour 6
-    state.k = Math.max(PRODUCTS[state.product].kind === "window" ? 1 : 0, Math.min(maxK(), k));
+  function setK(k) { // within the steps this map has (kRange)
+    const [lo, hi] = kRange();
+    state.k = Math.max(lo, Math.min(hi, k));
     $("#hour").value = state.k;
     redraw(true);
   }
 
-  function setProduct(v) {
+  function setProduct(v) { // a map, or a menu entry holding several (the one shown there last)
+    if (GROUPS[v]) v = [lastInGroup[v], ...GROUPS[v].items.map(i => i[0])].find(q => q && !unavailable.has(q));
+    if (!PRODUCTS[v] || unavailable.has(v)) return;
     state.product = v;
-    if (PRODUCTS[v].kind === "window" && state.k === 0) state.k = 1;
-    $("#hour").value = state.k;
-    ensure(v); legend(); redraw(true);
+    const grp = groupOf(v);
+    if (grp) lastInGroup[grp] = v;
+    apply();
   }
 
   // models: one map, or two with Compare; the names above a map choose its model
   const lastHour = model => ST[model][ST[model].length - 1];
   const lastK = model => M.steps.indexOf(lastHour(model));
-  const maxK = () => Math.max(...state.models.map(lastK));
-  const cardModels = () => ORDER.filter(m => MODELS.includes(m) && (state.models.includes(m) || GLOBAL.includes(m)));
-  const modelsToken = () => state.models.join("+") === "ecmwf+gfs" ? "both" : state.models.join("+");
+  let SHOWN = ["ecmwf"];               // the models the maps show: each map's pick if it has this map, else one that does
+  const maxK = () => Math.max(...SHOWN.map(lastK));
+  const cardModels = () => ORDER.filter(m => MODELS.includes(m) && has(m, state.product)
+    && (SHOWN.includes(m) || GLOBAL.includes(m)));
+  const modelsToken = () => SHOWN.join("+") === "ecmwf+gfs" ? "both" : SHOWN.join("+");
+
+  function resolve() { // each map's pick where it has this map; the others take models that have it, in ORDER
+    const avail = MODELS.filter(m => has(m, state.product));
+    const out = state.models.map(m => avail.includes(m) ? m : null);
+    out.forEach((m, i) => { if (m && out.indexOf(m) !== i) out[i] = null; });
+    for (let i = 0; i < out.length; i++) if (!out[i]) out[i] = avail.find(m => !out.includes(m)) || null;
+    return out.filter(Boolean);
+  }
 
   function setModels(list, picked) { // show these models, map by map (one or two); a model just picked whose run
     const seen = new Set();          // ends before the hour shown moves the time to its last hour
     state.models = list.filter(m => MODELS.includes(m) && !seen.has(m) && seen.add(m)).slice(0, 2);
     if (!state.models.length) state.models = [MODELS[0]];
     if (state.models.length === 2) second = state.models[1];
-    if (picked && KI[picked][state.k] < 0) state.k = lastK(picked);
-    state.k = Math.min(state.k, maxK());
-    if (PRODUCTS[state.product].kind === "window" && state.k === 0) state.k = 1;
-    $("#hour").max = maxK(); $("#hour").value = state.k;
-    maps.forEach((m, i) => { m.model = state.models[i] || null; m.el.hidden = !m.model; });
-    $("#maps").classList.toggle("two", state.models.length === 2);
+    apply(picked);
+  }
+
+  function dayOK(model, k) { // whether the model's run covers the whole day a step's high or low is for
+    if (KI[model][k] < 0) return false;
+    const b0 = (6 - runTime().getUTCHours() + 24) % 24, s = M.steps[k];
+    const ds = b0 + 24 * Math.floor((s - b0 - 0.5) / 24);
+    return ds >= 0 && ds + 24 <= lastHour(model);
+  }
+
+  function kRange() { // the time bar's steps for this map: 6-hour maps start at hour 6; highs and lows run over the
+    const p = PRODUCTS[state.product];    // steps of whole days some shown model's run covers
+    let lo = p.kind === "window" || p.kind === "max6" ? 1 : 0, hi = maxK();
+    if (p.kind === "day") {
+      const ok = [];
+      for (let k = 0; k <= hi; k++) if (SHOWN.some(m => dayOK(m, k))) ok.push(k);
+      if (ok.length) { lo = ok[0]; hi = ok[ok.length - 1]; }
+    }
+    return [lo, Math.max(lo, hi)];
+  }
+
+  function apply(picked) { // show the picks for the map chosen: the models, the time bar's range, the files
+    SHOWN = resolve();
+    if (!SHOWN.length) { state.product = "precip"; SHOWN = resolve(); } // no model has that map this run
+    if (picked && SHOWN.includes(picked) && KI[picked][state.k] < 0) state.k = lastK(picked);
+    const [lo, hi] = kRange();
+    state.k = Math.max(lo, Math.min(hi, state.k));
+    $("#hour").max = hi; $("#hour").value = state.k;
+    maps.forEach((m, i) => { m.model = SHOWN[i] || null; m.el.hidden = !m.model; });
+    $("#maps").classList.toggle("two", SHOWN.length === 2);
     ensure(state.product); legend(); size(); ticks(); redraw(true);
   }
 
   const PARTNER = { ecmwf: "gfs", gfs: "ecmwf", hrrr: "rrfs", rrfs: "hrrr" };
 
   function setCompare(on) { // a second map beside the first: the model it showed last time, else the first's partner
-    const first = state.models[0];
+    const first = SHOWN[0];
     if (!on) { setModels([first]); return; }
-    const other = [second, PARTNER[first], ...ORDER].find(m => m && m !== first && MODELS.includes(m));
+    const other = [second, PARTNER[first], ...ORDER].find(m => m && m !== first && MODELS.includes(m) && has(m, state.product));
     if (other) setModels([first, other], other);
   }
 
   function setMapModel(i, v) { // a model's name above map i; if the other map shows that model, the two swap
-    if (!MODELS.includes(v) || state.models[i] === v) return;
-    const list = [...state.models], j = list.indexOf(v);
+    if (!MODELS.includes(v) || !has(v, state.product) || SHOWN[i] === v) return;
+    const list = [...SHOWN], j = list.indexOf(v);
     if (j >= 0) list[j] = list[i];
     list[i] = v;
     setModels(list, v);
@@ -637,7 +962,7 @@
   const dayMark = d => { const p = Object.fromEntries(tDayMark.formatToParts(d).map(x => [x.type, x.value])); return `${p.weekday} ${p.day}`; };
   const tDate = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
   function ticks() {
-    const el = $("#ticks"), n = maxK(), t0 = validTime(0).getTime(), t1 = validTime(n).getTime();
+    const el = $("#ticks"), n = Number($("#hour").max), t0 = validTime(0).getTime(), t1 = validTime(n).getTime();
     if (!el || !n) { if (el) el.innerHTML = ""; return; }
     const at = t => ((t - t0) / (t1 - t0) * 100).toFixed(3), wide = el.clientWidth || 600;
     let html = "";
@@ -662,15 +987,16 @@
     $("span", b).textContent = on ? "❚❚" : "▶";
     clearTimeout(timer);
     if (on) {
-      if (state.k >= maxK()) setK(PRODUCTS[state.product].kind === "window" ? 1 : 0);
+      const [lo, hi] = kRange();
+      if (state.k >= hi) setK(lo);
       timer = setTimeout(tick, 500);
     }
   }
 
   function tick() {
     if (!playing) return;
-    const last = maxK();
-    if (state.k >= last) { setK(PRODUCTS[state.product].kind === "window" ? 1 : 0); timer = setTimeout(tick, 500); return; }
+    const [first, last] = kRange();
+    if (state.k >= last) { setK(first); timer = setTimeout(tick, 500); return; }
     setK(state.k + 1);
     timer = setTimeout(tick, state.k >= last ? 1400 : 380);
   }
@@ -685,22 +1011,22 @@
         && n[1] >= 35.5 && n[3] >= 35.5 && n[1] <= 42.5 && n[3] <= 42.5) state.line = { a: [n[0], n[1]], b: [n[2], n[3]] };
     }
     if (XS_VARS[xsVar]) state.xsVar = xsVar;
-    if (PRODUCTS[product]) state.product = product;
+    if (PRODUCTS[product] && !unavailable.has(product)) state.product = product;
     const list = (model === "both" ? GLOBAL : String(model || "").split("+")).filter(m => MODELS.includes(m));
     state.models = list.length ? [...new Set(list)].slice(0, 2) : ["ecmwf"];
     // a link opens the cross section when it says "open", or names a line or shading other than the old page's
     // default (every link the old page wrote ended in /we/t, whether the section was in view or not)
     hashLine = open === "open" || (!!line && (line !== "we" || (xsVar || "t") !== "t"));
-    const k = M.steps.indexOf(Number(hour));
-    state.k = hour !== undefined && k >= 0 ? Math.min(k, maxK()) : maxK();
-    if (PRODUCTS[state.product].kind === "window" && state.k === 0) state.k = 1;
+    const k = M.steps.indexOf(Number(hour)); // apply() fits it to the models the link's map ends up showing
+    state.k = hour !== undefined && k >= 0 ? k : M.steps.length - 1;
   }
 
   function wire() {
     for (const b of $$("#product button")) b.addEventListener("click", () => setProduct(b.dataset.v));
     $("#more").addEventListener("change", e => { if (e.target.value) setProduct(e.target.value); });
+    $("#variants").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setProduct(b.dataset.v); });
     maps.forEach((m, i) => { for (const b of $$(".tabs button", m.el)) b.addEventListener("click", () => setMapModel(i, b.dataset.v)); });
-    $("#compare").addEventListener("click", () => setCompare(state.models.length < 2));
+    $("#compare").addEventListener("click", () => setCompare(SHOWN.length < 2));
     $("#hour").addEventListener("input", e => { play(false); setK(Number(e.target.value)); });
     $("#play").addEventListener("click", () => play(!playing));
     $("#towns").addEventListener("toggle", towns);
@@ -817,7 +1143,7 @@
   };
   const XS = {};                                    // model -> field -> Int16Array or "failed"
   let XS_MODELS = [];                               // the models with cross sections: ECMWF and GFS
-  const xsShown = () => { const s = state.models.filter(m => XS_MODELS.includes(m)); return s.length ? s : XS_MODELS; };
+  const xsShown = () => { const s = SHOWN.filter(m => XS_MODELS.includes(m)); return s.length ? s : XS_MODELS; };
   let xsLoad = null, xsGeom = null, xsHover = null, drawing = null, xsPanels = [];
 
   const lineNow = () => typeof state.line === "string" ? { key: state.line, ...LINES[state.line] }
@@ -1317,7 +1643,16 @@
     XS_MODELS = M.xsect ? ORDER.filter(m => M.xsect.files && M.xsect.files[m]) : [];
     for (const m of XS_MODELS) XS[m] = {};
     Object.values(PRODUCTS).forEach(buildLut);
+    for (const [key, p] of Object.entries(PRODUCTS)) { // a map's colors must match its bins, or its legend breaks
+      if (p.draw !== "ptype" && p.colors.length !== p.breaks.length + (p.floor ? 0 : 1)) {
+        console.warn(`${key}: ${p.colors.length} colors for ${p.breaks.length} breaks`);
+      }
+    }
     for (const b of $$(".pick button, .tabs button")) b.dataset.label = b.textContent.trim(); // see style.css
+    for (const key of Object.keys(PRODUCTS)) if (!MODELS.some(m => has(m, key))) unavailable.add(key);
+    const allGone = v => (GROUPS[v] ? GROUPS[v].items.map(i => i[0]) : [v]).every(q => unavailable.has(q));
+    for (const b of $$("#product button")) if (allGone(b.dataset.v)) { b.disabled = true; b.title = "No model has this map this run"; }
+    for (const o of $("#more").options) if (o.value && allGone(o.value)) o.disabled = true;
     maps = $$(".map").map(el => ({ el, model: null, frame: $(".frame", el), field: $("canvas.field", el), ink: $("canvas.ink", el) }));
     const absent = m => (M.absent || {})[m] && M.absent[m] !== "not out yet" ? "is left out of this run" : "isn't out for this run yet";
     for (const b of $$(".map .tabs button")) {

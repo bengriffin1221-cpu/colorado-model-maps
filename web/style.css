@@ -61,7 +61,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .pick button[aria-pressed="true"], .tabs button[aria-pressed="true"], .more select.on {
   color: var(--ink); font-weight: 650; border-bottom-color: var(--ink);
 }
-.tabs button:disabled { color: var(--rule); cursor: not-allowed; }
+.tabs button:disabled, .pick button:disabled { color: var(--rule); cursor: not-allowed; }
 /* each choice is as wide as its bold self, so choosing one doesn't nudge its neighbors */
 .pick button, .tabs button { display: inline-flex; flex-direction: column; align-items: flex-start; }
 .pick button::after, .tabs button::after { content: attr(data-label); font-weight: 650; height: 0; overflow: hidden;
@@ -78,6 +78,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .more select option { color: var(--ink); font-weight: 400; }
 @media (max-width: 600px) { .pick { gap: 0 16px; } .pick button, .more select { font-size: 14.5px; } }
 
+.variants { border-bottom: 1px solid var(--rule); } /* a second choice for entries holding several maps */
+.variants[hidden] { display: none; }
+.variants button { font-size: 14px; padding: 9px 0 7px; }
 .note { font: 400 13px var(--mono); color: var(--ink-2); margin: 10px 0 0; }
 .note[hidden] { display: none; }
 .draw-hint { font: 500 13px var(--mono); background: var(--gold); color: var(--ink); padding: 6px 10px; margin: 10px 0 0;
@@ -157,6 +160,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .lg-bin span { display: block; font: 400 11px var(--mono); margin-top: 4px; white-space: nowrap; transform: translateX(-50%); width: max-content; }
 .lg-bin:first-child span { transform: none; }
 .lg-note { font: 400 12px var(--mono); color: var(--ink-2); margin-top: 8px; }
+.lg-bin i.clear { box-shadow: inset 0 0 0 1px var(--rule); } /* a bin left clear on the map */
+.lg-bin.first { flex-grow: 2; } /* its label is a word ("ground"), not a number */
+/* rain or snow: a row per kind, the rate steps under the last row */
+.lg-grid { display: grid; grid-template-columns: auto repeat(4, minmax(0, 1fr)); gap: 3px 2px; max-width: 420px; align-items: center; }
+.lg-grid i { display: block; height: 12px; }
+.lg-grid .lg-kind { font: 400 11.5px var(--mono); color: var(--ink-2); padding-right: 10px; }
+.lg-grid span:not(.lg-kind) { font: 400 11px var(--mono); }
 @media (max-width: 600px) { .lg-bin.thin span { visibility: hidden; } }
 
 /* everything else, folded: cross section, values at towns, how this works */

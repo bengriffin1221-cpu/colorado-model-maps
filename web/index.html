@@ -20,19 +20,42 @@
   <nav class="pick" id="product" aria-label="Map">
     <button type="button" data-v="precip">Precipitation</button>
     <button type="button" data-v="snow">Snowfall</button>
+    <button type="button" data-v="ptype">Rain or snow</button>
     <button type="button" data-v="temp">Temperature</button>
+    <button type="button" data-v="highlow">Highs and lows</button>
     <button type="button" data-v="wind">Wind</button>
-    <button type="button" data-v="gust">Gusts</button>
-    <button type="button" data-v="cloud">Clouds</button>
     <label class="more"><span class="sr-only">More maps</span>
       <select id="more">
         <option value="" disabled>More</option>
-        <option value="precip6">6-hour precipitation</option>
-        <option value="depth">Snow depth</option>
-        <option value="dewpt">Dew point</option>
-        <option value="rh">Humidity</option>
-        <option value="pwat">Precipitable water</option>
-        <option value="cape">Instability</option>
+        <optgroup label="Rain and snow">
+          <option value="precip6">6-hour precipitation</option>
+          <option value="depth">Snow depth</option>
+          <option value="asnow">Snowfall, models' own ratio</option>
+        </optgroup>
+        <optgroup label="Temperature">
+          <option value="feels">Feels like</option>
+          <option value="dewpt">Dew point</option>
+          <option value="rh">Humidity</option>
+          <option value="fzl">Freezing level</option>
+        </optgroup>
+        <optgroup label="Wind">
+          <option value="gust">Gusts</option>
+        </optgroup>
+        <optgroup label="Sky">
+          <option value="clouds">Clouds</option>
+          <option value="vis">Visibility</option>
+          <option value="pwat">Precipitable water</option>
+        </optgroup>
+        <optgroup label="Storms">
+          <option value="refc">Radar</option>
+          <option value="pressure">Pressure</option>
+          <option value="cape">Instability</option>
+          <option value="ltng">Lightning</option>
+          <option value="hail">Hail</option>
+        </optgroup>
+        <optgroup label="Air">
+          <option value="smoke">Smoke</option>
+        </optgroup>
       </select>
     </label>
   </nav>
@@ -42,6 +65,7 @@
   </div>
   </div>
 
+  <div class="tabs variants" id="variants" role="group" aria-label="Which" hidden></div>
   <p class="note" id="note" hidden></p>
   <p class="draw-hint" id="draw-hint" hidden></p>
 
@@ -137,6 +161,10 @@
       <p>Snowfall is figured at 10 inches of snow per inch of water. ECMWF's, HRRR's and RRFS's are each model's own snowfall; RRFS's sometimes adds up to more water than its own total precipitation, so here it's held to that total. GFS doesn't put out snowfall in these files, so its map is an estimate: each 6-hour precipitation total times the share of those hours GFS called the precipitation type snow. Snow depth is the snow on the ground; each model starts from its own estimate of today's snowpack, and they can differ a lot in the mountains.</p>
       <p>On the temperature map, gray is 30–35°F, around freezing. Humidity is figured from each model's temperature and dew point, over liquid water; gray is 40–60%. HRRR also publishes a humidity figure of its own that runs several points lower than its dew point implies; its dew point agrees with its own measure of the air's moisture, so these maps follow the dew point.</p>
       <p>Wind is the average wind 10 m (33 ft) above the ground at that hour. Gusts aren't measured the same way: ECMWF's are the strongest gust in the 1, 3 or 6 hours before each time (the label beside the model names says which); GFS's, HRRR's and RRFS's are the gust at that hour, so ECMWF's tend to run higher.</p>
+      <p>Not every model has every map. The model names above a map grey out where one doesn't, and the map switches to a model that does.</p>
+      <p>Rain or snow shows what's falling at that hour, shaded by how hard, in inches of water an hour: rain, snow, or a mix or ice (a rain-snow mix, ice pellets or freezing rain; the hover card says which). ECMWF gives a precipitation type; the NOAA models give four yes-or-no flags, and freezing rain wins over ice pellets, which win over snow.</p>
+      <p>Highs and lows are for days running 11 PM to 11 PM Mountain Standard Time, from each model's own highest and lowest temperatures (HRRR's from its hourly temperatures). A day the run doesn't cover from end to end shows nothing. Feels like is the National Weather Service's wind chill when it's 50°F or colder and the wind is over 3 mph, and its heat index when it's hot and humid; otherwise it's the temperature. The freezing level is the highest height where the air is at 0°C: above it, it's below freezing. Where a model's air is below freezing from the ground up, it's "at the ground".</p>
+      <p>Radar is each model's simulated radar: the strongest echo over each spot. Pressure draws sea-level pressure every 4 mb over 6-hour precipitation; each model reduces pressure to sea level its own way, which is rough over the mountains, so the lines are smoothed a little. Fronts aren't drawn. Lightning and hail are the most in the 6 hours before each time, from HRRR's and RRFS's hourly forecasts; lightning is the models' estimated flashes per square kilometer per 5 minutes. HRRR gives lightning on the hour and RRFS the most in each hour, so RRFS's tends to read higher. Smoke is fine particles near the ground from HRRR's and RRFS's smoke forecasts. "Snowfall, models' own ratio" is HRRR's and RRFS's own snow depth from falling snow, at their own snow-to-water ratios instead of 10:1.</p>
       <p>Precipitable water is all the water vapor over a spot, as inches of water if it all fell out. Instability (CAPE) is the energy a rising storm updraft could gain: under 250 J/kg storms are unlikely to grow, and over 1,000 they can turn strong. ECMWF's is for the most unstable air at any height; GFS's, HRRR's and RRFS's for the most unstable air in the lowest 180 mb. Summer afternoons have the most.</p>
       <p>The cross section is a slice through the air above the dashed line it puts on the map, from the ground up to about 39,000 ft. It reads ECMWF's and GFS's temperature, humidity and wind at eight pressure levels (850 to 200 mb) and at the ground along the line, blending between them. Heights in feet are approximate, from a standard atmosphere. The ground is the model's own smoothed terrain, so peaks look lower and narrow valleys vanish, and eight levels on a 25-km grid can't show mountain waves or thin inversions. Aloft, humidity is each model's own figure, not the surface map's formula. Cross sections go to hour 120; later times show hour 120.</p>
       <p>Hover or tap a map for the values there: the models shown, and always ECMWF and GFS. Drag to move; double-click, pinch or ⌘/Ctrl-scroll to zoom. The arrow keys step through time and the space bar plays.</p>

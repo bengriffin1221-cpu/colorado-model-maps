@@ -11,7 +11,12 @@ steps 100-700), one hue per ramp, reused by meaning since only one map's colors 
     moist    green, hue 140, 14 steps (dew point, precipitable water)
     dry/wet  brown hue 70 and green hue 140, 4 steps each (the two sides of humidity)
     wind     amber to brown, hue 75 (wind and gusts)
-    cloud    near-neutral gray, 9 steps
+    cloud    near-neutral gray, 9 steps (also visibility, darkest where it's lowest)
+    ptype    the rain-or-snow map's three kinds, 4 rate steps each: rain teal (hue 175), snow blue (hue 258), mix or
+             ice orange (hue 50). Chosen with the data-viz validator: at every step the three pass its color-blind
+             (deutan, protan) and normal-vision separation checks; a pink and a red for mix and freezing rain apart
+             did not (they fell under 6 against the teal for deutans), so those two share the orange
+    smoke    low-chroma brown, hue 60, 7 steps (smoke near the ground)
 Chroma follows the reference blue's own rise and fall (pale at the light end, strongest mid-ramp), scaled per
 hue and held inside the sRGB gamut, so no ramp's light end turns neon.
 """
@@ -91,12 +96,15 @@ def main():
         "wet": ramp(140, 0.8, n=4, first=1, last=11),   # humidity above it
         "wind": ramp(75, 0.9),            # wind and gusts (amber to brown; no purple)
         "cloud": ramp(250, 0.08, n=9),    # cloud cover: near-neutral grays
+        "ptype": {"rain": ramp(175, 0.9, n=4, first=4, last=10), "snow": ramp(258, 1.0, n=4, first=4, last=10),
+                  "ice": ramp(50, 1.0, n=4, first=4, last=10)},
+        "smoke": ramp(60, 0.35, n=7, first=3, last=12),  # smoke near the ground (7 steps: the validator's step gaps)
     }
     path = Path(__file__).resolve().parent / "web" / "palette.js"
     path.write_text("// Written by palette.py; rerun it rather than editing these by hand.\n"
                     f"window.PALETTE = {json.dumps(pal, indent=1)};\n")
     for k, v in pal.items():
-        print(k, v if isinstance(v, str) else ",".join(v))
+        print(k, v if isinstance(v, str) else v if isinstance(v, dict) else ",".join(v))
 
 
 if __name__ == "__main__":
