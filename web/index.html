@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Colorado forecast maps</title>
-<meta name="description" content="ECMWF, GFS, HRRR and RRFS forecasts for Colorado: precipitation, snow, temperature, wind, gusts, clouds and more, every 6 hours, out to 10 days.">
+<meta name="description" content="ECMWF, GFS, HRRR and RRFS forecasts for Colorado: precipitation, snow, chances of snow, temperature, wind, clouds and more, every 6 hours, out to 10 days.">
 <link rel="preload" href="fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/ibm-plex-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -28,6 +28,7 @@
       <select id="more">
         <option value="" disabled>More</option>
         <optgroup label="Rain and snow">
+          <option value="chance">Chances</option>
           <option value="precip6">6-hour precipitation</option>
           <option value="depth">Snow depth</option>
           <option value="asnow">Snowfall, models' own ratio</option>
@@ -79,6 +80,7 @@
             <button type="button" data-v="hrrr">HRRR</button>
             <button type="button" data-v="rrfs">RRFS</button>
           </div>
+          <span class="ens" hidden></span>
           <span class="tag" hidden></span>
         </div>
         <div class="frame">
@@ -94,6 +96,7 @@
             <button type="button" data-v="hrrr">HRRR</button>
             <button type="button" data-v="rrfs">RRFS</button>
           </div>
+          <span class="ens" hidden></span>
           <span class="tag" hidden></span>
         </div>
         <div class="frame">
@@ -119,6 +122,23 @@
   </div>
 
   <div class="rows">
+    <details class="ua" id="ua">
+      <summary>Upper-level pattern</summary>
+      <div class="ua-head">
+        <div class="tabs" id="ua-model" role="group" aria-label="Model">
+          <button type="button" data-v="ecmwf">ECMWF</button>
+          <button type="button" data-v="gfs">GFS</button>
+        </div>
+        <span class="ua-when" id="ua-when"></span>
+      </div>
+      <div class="ua-frame" id="ua-frame">
+        <canvas class="ua-base" role="img"></canvas>
+        <canvas class="ua-ink" aria-hidden="true"></canvas>
+        <div class="card" id="ua-card" hidden></div>
+      </div>
+      <div class="legend" id="ua-legend"></div>
+    </details>
+
     <details class="xs" id="xs">
       <summary>Cross section</summary>
       <div class="xs-pick">
@@ -165,7 +185,9 @@
       <p>Rain or snow shows what's falling at that hour, shaded by how hard, in inches of water an hour: rain, snow, or a mix or ice (a rain-snow mix, ice pellets or freezing rain; the hover card says which). ECMWF gives a precipitation type; the NOAA models give four yes-or-no flags, and freezing rain wins over ice pellets, which win over snow.</p>
       <p>Highs and lows are for days running 11 PM to 11 PM Mountain Standard Time, from each model's own highest and lowest temperatures (HRRR's from its hourly temperatures). A day the run doesn't cover from end to end shows nothing. Feels like is the National Weather Service's wind chill when it's 50°F or colder and the wind is over 3 mph, and its heat index when it's hot and humid; otherwise it's the temperature. The freezing level is the highest height where the air is at 0°C: above it, it's below freezing. Where a model's air is below freezing from the ground up, it's "at the ground".</p>
       <p>Radar is each model's simulated radar: the strongest echo over each spot. Pressure draws sea-level pressure every 4 mb over 6-hour precipitation; each model reduces pressure to sea level its own way, which is rough over the mountains, so the lines are smoothed a little. Fronts aren't drawn. Lightning and hail are the most in the 6 hours before each time, from HRRR's and RRFS's hourly forecasts; lightning is the models' estimated flashes per square kilometer per 5 minutes. HRRR gives lightning on the hour and RRFS the most in each hour, so RRFS's tends to read higher. Smoke is fine particles near the ground from HRRR's and RRFS's smoke forecasts. "Snowfall, models' own ratio" is HRRR's and RRFS's own snow depth from falling snow, at their own snow-to-water ratios instead of 10:1.</p>
+      <p>Chances come from the GFS ensemble: NOAA runs the GFS 31 times from slightly different starting points, on its 25-km grid, to show how far the forecast could go either way. Each map is the share of those runs with at least that much by then, counted from the start of the run: 0.1 inch of rain or melted snow, or 1, 6 or 12 inches of snow. Snow is figured as on GFS's own snowfall map, at 10 inches of snow per inch of water. With 31 runs, each one is about 3 points, and under 5% shows nothing. Raw ensemble chances tend to run overconfident, so 90% means likely, not certain.</p>
       <p>Precipitable water is all the water vapor over a spot, as inches of water if it all fell out. Instability (CAPE) is the energy a rising storm updraft could gain: under 250 J/kg storms are unlikely to grow, and over 1,000 they can turn strong. ECMWF's is for the most unstable air at any height; GFS's, HRRR's and RRFS's for the most unstable air in the lowest 180 mb. Summer afternoons have the most.</p>
+      <p>The upper-level pattern is ECMWF's or GFS's 500 mb level, about 18,000 ft up, over the western US, at the time on the time bar. The lines are its height every 60 m, labeled in tens of meters (564 is 5,640 m). Low heights are troughs and high heights are ridges: ahead of a trough, on its east side, air tends to rise into clouds and storms; under a ridge it tends to sink, and the weather stays dry and mild. The wind up there blows nearly along the lines, with the lower heights to its left, and is strongest where the lines bunch up; the shading is its speed.</p>
       <p>The cross section is a slice through the air above the dashed line it puts on the map, from the ground up to about 39,000 ft. It reads ECMWF's and GFS's temperature, humidity and wind at eight pressure levels (850 to 200 mb) and at the ground along the line, blending between them. Heights in feet are approximate, from a standard atmosphere. The ground is the model's own smoothed terrain, so peaks look lower and narrow valleys vanish, and eight levels on a 25-km grid can't show mountain waves or thin inversions. Aloft, humidity is each model's own figure, not the surface map's formula. Cross sections go to hour 120; later times show hour 120.</p>
       <p>Hover or tap a map for the values there: the models shown, and always ECMWF and GFS. Drag to move; double-click, pinch or ⌘/Ctrl-scroll to zoom. The arrow keys step through time and the space bar plays.</p>
     </details>
@@ -174,7 +196,7 @@
 
 <footer class="foot"><div class="wrap">
   <p>ECMWF IFS forecast data, accessed from <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data">ECMWF’s open data portal</a>, © European Centre for Medium-Range Weather Forecasts (ECMWF), <span id="year">2026</span>. Licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Cropped to the area around Colorado, converted to inches and °F, with snowfall at 10:1.</p>
-  <p>GFS, HRRR and RRFS forecast data from NOAA’s National Centers for Environmental Prediction, via the NOAA Open Data Dissemination program (<a href="https://registry.opendata.aws/noaa-gfs-bdp-pds/">GFS</a>, <a href="https://registry.opendata.aws/noaa-hrrr-pds/">HRRR</a>, <a href="https://registry.opendata.aws/noaa-rrfs-ops/">RRFS</a>); HRRR and RRFS blended from their 3-km grids onto a latitude–longitude grid. County and town lines from the U.S. Census Bureau; state lines from Natural Earth.</p>
+  <p>GFS, GFS ensemble (GEFS), HRRR and RRFS forecast data from NOAA’s National Centers for Environmental Prediction, via the NOAA Open Data Dissemination program (<a href="https://registry.opendata.aws/noaa-gfs-bdp-pds/">GFS</a>, <a href="https://registry.opendata.aws/noaa-gefs/">GEFS</a>, <a href="https://registry.opendata.aws/noaa-hrrr-pds/">HRRR</a>, <a href="https://registry.opendata.aws/noaa-rrfs-ops/">RRFS</a>); HRRR and RRFS blended from their 3-km grids onto a latitude–longitude grid. County and town lines from the U.S. Census Bureau; state lines, borders and coastlines from Natural Earth.</p>
   <p id="updated"></p>
 </div></footer>
 

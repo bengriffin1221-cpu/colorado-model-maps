@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Download the newest ECMWF, GFS, HRRR and RRFS forecasts for Colorado and write the map page's data.
+"""Download the newest ECMWF, GFS, HRRR and RRFS forecasts and GFS ensemble chances for Colorado and write the map
+page's data.
 
     python3 fetch.py                   # newest 00z/12z run ECMWF and GFS have both finished
     python3 fetch.py --run 2026120712  # a particular run
@@ -69,18 +70,38 @@ Added 2026-12-21 (not every model has every one: MODEL_FIELDS; the manifest list
                   6-hourly temperatures. A day the run doesn't cover end to end is no data.
 The added fields never stop the update: a record that fails its checks is no data for that step, with a warning.
 
+Chances (added 2026-12-21), from the GFS ensemble (GEFS: the GFS run 31 times from slightly different starting
+points, on its 0.25° grid to 240 hours; the control run gec00 and 30 perturbed runs gep01-gep30). For each run, its
+6-hour precipitation buckets (APCP) are added up since the run began, and so is the water that fell as snow (each
+bucket times the share of its 6 hours the run called the precipitation type snow, CSNOW averaged over the window, as
+for GFS's snowfall above). At each point and step, the share of runs (%) with at least
+    cp01   0.1 in of precipitation
+    cs1    1 in of snow at 10:1 (0.1 in of water falling as snow); cs6 6 in; cs12 12 in
+Each record is checked (GRIB2 numbers, step range, perturbation number against the file's member, grid). A member
+missing a step or failing a check is dropped, with a warning, and the manifest gives the number of members used.
+With fewer than GEFS_MIN members left, a GEFS run not out yet, or any other failure, the chance maps are left out
+of this run with a warning. GEFS never stops the update, and is never fetched again for being late: its runs finish
+about two hours before ECMWF's.
+
 Cross sections (ECMWF and GFS, hours 0-120 only, every 6 h): temperature, relative humidity and the u and v wind at 850, 700, 600,
 500, 400, 300, 250 and 200 mb, plus surface pressure, written as cubes [step][level][row][col] (xt °C, xr %, xu and
 xv m/s) and grids [step][row][col] (xsp hPa; and the surface values the page starts each column from: xt2 °C,
 xrh2 % over liquid water from temperature and dew point, xu10 and xv10 m/s). Values under the ground are the
 models' own extrapolations; the page masks them with surface pressure.
 
+Upper-level map (added 2026-12-21; ECMWF and GFS, every step): the height of the 500 mb surface (z500, m; ECMWF gh,
+GFS HGT) and the wind speed there (w500, mph, from u and v) over the western US, 139-81° W and 24-54° N, at every
+other 0.25° point (0.5° apart), in the manifest's "upper". The cross section's 500 mb winds are cut from the same
+records to hour 120; the winds after that, and the heights, are read for this map alone. A record that fails its
+checks is no data for that step, with a warning: this map never stops the update.
+
 precip, snow and temp must all be there, or the update stops and the page keeps its last run (for HRRR or RRFS:
 that model is left out). Any other field that the index lacks or lists twice at a step, or whose record fails its
 checks, is written as no data for that step. A download that still fails after its retries stops the update, so
 the next hourly run tries again rather than leaving a gap for 12 hours.
 
-ECMWF data: (c) European Centre for Medium-Range Weather Forecasts (ECMWF), CC BY 4.0. GFS, HRRR, RRFS: NOAA/NCEP.
+ECMWF data: (c) European Centre for Medium-Range Weather Forecasts (ECMWF), CC BY 4.0. GFS, GEFS, HRRR, RRFS:
+NOAA/NCEP.
 """
 from __future__ import annotations
 
@@ -115,9 +136,17 @@ FINE_LONS = np.round(WEST + FINE_DLON * np.arange(int(np.ceil((EAST - WEST) / FI
 FINE_LATS = np.round(NORTH - FINE_DLAT * np.arange(int(np.ceil((NORTH - SOUTH) / FINE_DLAT)) + 1), 4)
 OPTIONAL = ("hrrr", "rrfs")      # the page goes up without these if they aren't out
 LAM = set(OPTIONAL)              # the models on the 3-km Lambert grid
-MODEL_STEPS = {"ecmwf": STEPS, "gfs": STEPS, "hrrr": [s for s in STEPS if s <= 48], "rrfs": [s for s in STEPS if s <= 84]}
+MODEL_STEPS = {"ecmwf": STEPS, "gfs": STEPS, "hrrr": [s for s in STEPS if s <= 48], "rrfs": [s for s in STEPS if s <= 84],
+               "gefs": STEPS}
 ABOUT = {"ecmwf": ("ECMWF", "ECMWF IFS, 0.25° open data"), "gfs": ("GFS", "NOAA GFS, 0.25°"),
-         "hrrr": ("HRRR", "NOAA HRRR, 3 km, to hour 48"), "rrfs": ("RRFS", "NOAA RRFS, 3 km, to hour 84")}
+         "hrrr": ("HRRR", "NOAA HRRR, 3 km, to hour 48"), "rrfs": ("RRFS", "NOAA RRFS, 3 km, to hour 84"),
+         "gefs": ("GFS ensemble", "NOAA GEFS: the GFS run 31 times from slightly different starts, 0.25°")}
+# the GFS ensemble: chances, as the share of its runs with at least this much since the run began (inches of water;
+# snow at 10:1, so 1 inch of snow is 0.1 inch of water falling as snow)
+GEFS_MEMBERS = ["gec00"] + [f"gep{i:02d}" for i in range(1, 31)]  # the control run and the 30 perturbed ones
+GEFS_MIN = 25  # fewer whole members than this: the chance maps are left out of the run
+CHANCE = {"cp01": ("precip", 0.1), "cs1": ("snow", 0.1), "cs6": ("snow", 0.6), "cs12": ("snow", 1.2)}
+CHANCE_FIELDS = list(CHANCE)
 
 BASE_FIELDS = ["precip", "snow", "temp", "dewpt", "wind", "gust", "depth", "pwat", "cloud", "cape"]
 # added 2026-12-21; not every model has every one (MODEL_FIELDS)
@@ -129,16 +158,18 @@ MODEL_FIELDS = {
     "gfs": BASE_FIELDS + ["prate", "ptype", "refc", "mslp", "fzl", "lcc", "mcc", "hcc", "vis", "tmax", "tmin"],
     "hrrr": FIELDS,
     "rrfs": FIELDS,
+    "gefs": CHANCE_FIELDS,
 }
 SCALE = {"precip": 1000, "snow": 100, "temp": 10, "dewpt": 10, "wind": 10, "gust": 10, "depth": 10,
          "pwat": 1000, "cloud": 10, "cape": 1,
          "prate": 1000, "ptype": 1, "refc": 10, "mslp": 10, "fzl": 1, "lcc": 10, "mcc": 10, "hcc": 10, "vis": 100,
-         "smoke": 10, "ltng": 1000, "hail": 100, "asnow": 100, "tmax": 10, "tmin": 10}
+         "smoke": 10, "ltng": 1000, "hail": 100, "asnow": 100, "tmax": 10, "tmin": 10,
+         **{f: 10 for f in CHANCE}}  # chances in tenths of a percent
 UNITS = {"precip": "in", "snow": "in", "temp": "°F", "dewpt": "°F", "wind": "mph", "gust": "mph", "depth": "in",
          "pwat": "in", "cloud": "%", "cape": "J/kg",
          "prate": "in/hr", "ptype": "type", "refc": "dBZ", "mslp": "mb", "fzl": "ft", "lcc": "%", "mcc": "%",
          "hcc": "%", "vis": "mi", "smoke": "µg/m³", "ltng": "flashes/km²/5 min", "hail": "in", "asnow": "in",
-         "tmax": "°F", "tmin": "°F"}
+         "tmax": "°F", "tmin": "°F", **{f: "%" for f in CHANCE}}
 PTYPES = ["none", "rain", "snow", "mix", "freezing rain"]  # ptype's codes 0-4
 NODATA = -32768
 
@@ -151,12 +182,26 @@ GFS_XS_VARS = {"t": "TMP", "r": "RH", "u": "UGRD", "v": "VGRD"}
 XS_FIELDS = ["xt", "xr", "xu", "xv", "xsp", "xt2", "xrh2", "xu10", "xv10"]
 XS_SCALE = {f: 10 for f in XS_FIELDS}  # tenths of a °C, %, m/s and hPa
 
+# the upper-level map: 500 mb over the western US (ECMWF and GFS), every other point of their 0.25° grids. The page
+# draws it in a Lambert conformal view from about 133 to 87° W (at 40° N) and 27 to 52° N (at 110° W); this box
+# covers that view's corners with room to spare.
+UPPER_BOX = (-139.0, -81.0, 24.0, 54.0)  # west, east, south, north
+URES = 0.5
+U_LONS = np.round(np.arange(UPPER_BOX[0], UPPER_BOX[1] + URES / 2, URES), 4)
+U_LATS = np.round(np.arange(UPPER_BOX[3], UPPER_BOX[2] - URES / 2, -URES), 4)  # north to south
+UPPER_KEYS = ("gh500", "u500", "v500")
+UPPER_EXPECT = {"gh500": ("gh", "gpm"), "u500": ("u", "m s**-1"), "v500": ("v", "m s**-1")}
+UPPER_FIELDS = ["z500", "w500"]
+UPPER_SCALE = {"z500": 1, "w500": 10}  # meters; tenths of a mph
+UPPER_UNITS = {"z500": "m", "w500": "mph"}
+
 ECMWF = "https://data.ecmwf.int/forecasts"
 GFS = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
 HRRR = "https://noaa-hrrr-bdp-pds.s3.amazonaws.com"
 RRFS = "https://noaa-rrfs-ops-pds.s3.amazonaws.com"
+GEFS = "https://noaa-gefs-pds.s3.amazonaws.com"
 HEADERS = {"User-Agent": "colorado-model-maps/1.0"}
-WORKERS = {"ecmwf": 4, "gfs": 8, "hrrr": 8, "rrfs": 8}  # ECMWF counts each parallel connection against a per-user limit
+WORKERS = {"ecmwf": 4, "gfs": 8, "hrrr": 8, "rrfs": 8, "gefs": 8}  # ECMWF counts each parallel connection against a per-user limit
 
 M_TO_IN = 1 / 0.0254
 MM_TO_IN = 1 / 25.4
@@ -282,7 +327,9 @@ def ident(key: str) -> tuple[str, int | None]:
     return (m.group(1), int(m.group(2))) if m else (key, None)
 
 _local = threading.local()
-_bytes = {"ecmwf": 0, "gfs": 0, "hrrr": 0, "rrfs": 0}
+_bytes = {"ecmwf": 0, "gfs": 0, "hrrr": 0, "rrfs": 0, "gefs": 0}
+_members: dict[str, int] = {}  # the ensemble's members used this run
+_upper: dict[str, dict[str, np.ndarray]] = {}  # model -> the upper-level map's fields [step][row][col]
 _hourly_bytes = {"hrrr": 0, "rrfs": 0}
 _lock = threading.Lock()
 
@@ -398,6 +445,9 @@ def ecmwf_ranges(run: dt.datetime, step: int) -> dict[str, tuple[int, int]]:
         elif (step in XS_STEPS and r.get("levtype") == "pl" and r["param"] in XS_PARAMS
               and str(r.get("levelist")) in {str(lev) for lev in XS_LEVELS}):
             key = f"{r['param']}{r['levelist']}"
+        elif (r.get("levtype") == "pl" and str(r.get("levelist")) == "500"
+              and (r["param"] == "gh" or (r["param"] in ("u", "v") and step not in XS_STEPS))):
+            key = f"{r['param']}500"  # the upper-level map (to hour 120 it shares the cross section's winds)
         if key:
             if key in want:
                 twice.add(key)
@@ -457,6 +507,11 @@ def gfs_ranges(run: dt.datetime, step: int) -> dict[str, tuple[int, int]]:
                         found.setdefault(f"{p}{level[:-3]}", []).append(i)
             if var == "PRES" and level == "surface":
                 found.setdefault("sp", []).append(i)
+        if level == "500 mb" and when == when_t:  # the upper-level map (to hour 120 it shares the cross section's winds)
+            if var == "HGT":
+                found.setdefault("gh500", []).append(i)
+            elif step not in XS_STEPS and var in ("UGRD", "VGRD"):
+                found.setdefault("u500" if var == "UGRD" else "v500", []).append(i)
     match_new("gfs", recs, NCEP_NEW["gfs"], step, found)
     want = {}
     for short, rows in found.items():
@@ -711,6 +766,44 @@ def decode_new(model: str, buf: bytes, key: str, step: int, spec: tuple) -> tupl
     return box, sr
 
 
+def decode_upper(model: str, buf: bytes, key: str, step: int) -> np.ndarray:
+    """A 500 mb record -> the western-US box of the upper-level map, every other 0.25° point, rows north to south,
+    after checking its name, units, level, step and grid."""
+    want = UPPER_EXPECT[key]
+    gid = eccodes.codes_new_from_message(buf)
+    try:
+        eccodes.codes_set(gid, "stepUnits", "h")
+        g = lambda k: eccodes.codes_get(gid, k)  # noqa: E731
+        info = {k: g(k) for k in ("shortName", "units", "typeOfLevel", "level", "stepRange", "gridType", "Ni", "Nj",
+                                  "latitudeOfFirstGridPointInDegrees", "longitudeOfFirstGridPointInDegrees",
+                                  "iDirectionIncrementInDegrees", "jDirectionIncrementInDegrees",
+                                  "iScansNegatively", "jScansPositively")}
+        bitmap = g("bitmapPresent")
+        values = eccodes.codes_get_values(gid)
+    finally:
+        eccodes.codes_release(gid)
+    if (info["shortName"], info["units"]) != want or info["typeOfLevel"] != "isobaricInhPa" or info["level"] != 500:
+        raise BadData(f"expected {want} at 500 hPa, message is {info['shortName']} ({info['units']}) at "
+                      f"{info['typeOfLevel']} {info['level']}")
+    if info["stepRange"] != str(step):
+        raise BadData(f"step range {info['stepRange']}, expected {step}")
+    if (info["gridType"] != "regular_ll" or abs(info["iDirectionIncrementInDegrees"] - RES) > 1e-9
+            or abs(info["jDirectionIncrementInDegrees"] - RES) > 1e-9):
+        raise BadData(f"grid {info['gridType']}, expected regular_ll {RES}")
+    if bitmap:
+        raise BadData("has missing values")
+    grid = values.reshape(info["Nj"], info["Ni"])
+    lats = np.round(info["latitudeOfFirstGridPointInDegrees"] + (1 if info["jScansPositively"] else -1) * RES * np.arange(info["Nj"]), 4)
+    lons = np.round(((info["longitudeOfFirstGridPointInDegrees"] + (-1 if info["iScansNegatively"] else 1) * RES
+                      * np.arange(info["Ni"])) + 180) % 360 - 180, 4)
+    row = {v: i for i, v in enumerate(lats)}
+    col = {v: i for i, v in enumerate(lons)}
+    try:
+        return grid[np.ix_([row[v] for v in U_LATS], [col[v] for v in U_LONS])].astype(np.float64)
+    except KeyError as e:
+        raise BadData(f"grid has no point at {e}") from None
+
+
 def daily(windows: list[tuple[int, int, np.ndarray]], steps: list[int], last: int, run: dt.datetime, how) -> np.ndarray:
     """Each step's day's highest (how=np.max) or lowest value. A day runs 06z to 06z (11 PM to 11 PM MST), so its
     windows end on the models' 00/06/12/18z boundaries; a step on a boundary belongs to the day that ends there.
@@ -755,19 +848,28 @@ def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], li
     shorts = (*shorts, *NCEP_NEW.get(model, {}))
     raw = {k: np.full((len(steps), ny, nx), np.nan) for k in shorts}
     windows = {k: [0] * len(steps) for k in ("10fg", "10fg3")}
+    up = None if model in LAM else {k: np.full((len(steps), len(U_LATS), len(U_LONS)), np.nan) for k in UPPER_KEYS}
 
     def one(job):
         k, step, short, rng = job
         buf = get(url_of(model, run, step), rng)  # a failed download stops the update; the next hourly run tries again
         with _lock:
             _bytes[model] += len(buf)
+        upper = None
+        if up is not None and short in UPPER_KEYS:  # cut once more for the upper-level map, which never stops the update
+            try:
+                upper = decode_upper(model, buf, short, step)
+            except Exception as e:  # noqa: BLE001
+                warn(f"{model} step {step} {short} (upper-level map): {e}; left out")
+        if short == "gh500" or (short in ("u500", "v500") and step not in XS_STEPS):
+            return k, short, None, "", upper  # read for the upper-level map alone
         try:
-            return k, short, *decode(model, buf, short, step)
+            return k, short, *decode(model, buf, short, step), upper
         except Exception as e:  # noqa: BLE001  a record that fails its checks
             if short in CORE[model]:
                 raise
             warn(f"{model} step {step} {short}: {e}; left out")
-            return k, short, None, ""
+            return k, short, None, "", upper
 
     with cf.ThreadPoolExecutor(WORKERS[model]) as ex:
         ranges = list(ex.map(lambda s: ranges_of(model, run, s), steps))
@@ -777,16 +879,18 @@ def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], li
                 raise BadData(f"{model} step {step}: index lacks {sorted(need - set(ranges[k]))}")
         jobs = [(k, step, short, rng) for k, step in enumerate(steps) for short, rng in ranges[k].items()
                 if not (step == 0 and short in ("mx2t3", "mn2t3", "mx2t6", "mn2t6"))]  # hour 0's index lists 0-3 h ones
-        for k, short, box, sr in ex.map(one, jobs):
+        for k, short, box, sr, upper in ex.map(one, jobs):
             if box is not None:
                 raw[short][k] = box
                 if short in windows:
                     windows[short][k] = window_hours(sr)
+            if upper is not None:
+                up[short][k] = upper
         minmax3 = {}  # ECMWF: the highest and lowest temperature of the 3 hours before the in-between steps
         if model == "ecmwf":
             extra = list(ex.map(lambda st: (st, ecmwf_ranges(run, st)), ECMWF_MINMAX3_STEPS))
             xjobs = [(st, st, key, rng[key]) for st, rng in extra for key in ("mx2t3", "mn2t3") if key in rng]
-            for st, key, box, _ in ex.map(one, xjobs):
+            for st, key, box, _, _ in ex.map(one, xjobs):
                 if box is not None:
                     minmax3[(key, st)] = box
     hourly = fetch_hourly(model, run) if model in HOURLY else {}
@@ -874,6 +978,7 @@ def fetch_model(model: str, run: dt.datetime) -> tuple[dict[str, np.ndarray], li
         rh2 = np.clip(100 * np.exp(17.625 * d2c / (243.04 + d2c) - 17.625 * t2c / (243.04 + t2c)), 0, 100)
         xs = {"xt": cube("t") - 273.15, "xr": np.clip(cube("r"), 0, 100), "xu": cube("u"), "xv": cube("v"),
               "xsp": raw["sp"][:n] / 100, "xt2": t2c, "xrh2": rh2, "xu10": raw["10u"][:n], "xv10": raw["10v"][:n]}
+    _upper[model] = {"z500": up["gh500"], "w500": np.hypot(up["u500"], up["v500"]) * MPS_TO_MPH}
     return out, win, xs
 
 
@@ -999,6 +1104,136 @@ def new_fields(model: str, run: dt.datetime, steps: list[int], raw: dict, out: d
             out[f] = a * (M_TO_IN if f == "hail" else 1)
 
 
+# ---- the GFS ensemble's chances ------------------------------------------------------------------------------
+
+GEFS_EXPECT = {"apcp": (0, 1, 8, 1), "csnow": (0, 1, 195, 0)}  # GRIB2 discipline, category, number, statistic
+
+
+def gefs_url(run: dt.datetime, member: str, step: int, ext: str = "") -> str:
+    d, h = run.strftime("%Y%m%d"), run.strftime("%H")
+    return f"{GEFS}/gefs.{d}/{h}/atmos/pgrb2sp25/{member}.t{h}z.pgrb2s.0p25.f{step:03d}{ext}"
+
+
+def gefs_ranges(run: dt.datetime, member: str, step: int) -> dict[str, tuple[int, int]]:
+    """Byte ranges of one member's 6-hour precipitation (APCP) and snow share (CSNOW, averaged over the 6 hours)
+    ending at a step, from its index. Each must match exactly once, labeled with the file's own member."""
+    recs = [l.split(":") for l in get(gefs_url(run, member, step, ".idx")).decode().splitlines() if l.strip()]
+    ens = "ENS=low-res ctl" if member == "gec00" else f"ENS=+{int(member[3:])}"
+    out = {}
+    for key, var, how in (("apcp", "APCP", "acc"), ("csnow", "CSNOW", "ave")):
+        rows = [i for i, r in enumerate(recs) if len(r) > 6 and r[3] == var and r[4] == "surface"
+                and r[5] == f"{step - 6}-{step} hour {how} fcst" and r[6].strip() == ens]
+        if len(rows) != 1 or rows[0] + 1 == len(recs):
+            raise BadData(f"{var} matches {len(rows)} records")
+        out[key] = (int(recs[rows[0]][1]), int(recs[rows[0] + 1][1]) - 1)
+    return out
+
+
+def decode_gefs(buf: bytes, member: str, step: int, key: str) -> np.ndarray:
+    """One GEFS record -> the box around Colorado (rows north to south), after checking its GRIB2 numbers, step
+    range, member and grid."""
+    gid = eccodes.codes_new_from_message(buf)
+    try:
+        eccodes.codes_set(gid, "stepUnits", "h")
+        g = lambda k: eccodes.codes_get(gid, k)  # noqa: E731
+        got = (g("discipline"), g("parameterCategory"), g("parameterNumber"), g("typeOfStatisticalProcessing"))
+        sfc = eccodes.codes_get_long(gid, "typeOfFirstFixedSurface")
+        sr, pert = g("stepRange"), g("perturbationNumber")
+        geom = {k: g(k) for k in ("gridType", "Ni", "Nj", "latitudeOfFirstGridPointInDegrees",
+                                  "longitudeOfFirstGridPointInDegrees", "iDirectionIncrementInDegrees",
+                                  "jDirectionIncrementInDegrees", "iScansNegatively", "jScansPositively")}
+        bitmap = g("bitmapPresent")
+        values = eccodes.codes_get_values(gid)
+    finally:
+        eccodes.codes_release(gid)
+    if got != GEFS_EXPECT[key] or sfc != 1:
+        raise BadData(f"{key}: GRIB2 numbers {got} at surface type {sfc}, expected {GEFS_EXPECT[key]} at 1")
+    if sr != f"{step - 6}-{step}":
+        raise BadData(f"{key}: step range {sr}, expected {step - 6}-{step}")
+    if pert != int(member[3:]):
+        raise BadData(f"{key}: perturbation number {pert} in {member}'s file")
+    if bitmap:
+        raise BadData(f"{key}: has missing values")
+    if (geom["gridType"] != "regular_ll" or abs(geom["iDirectionIncrementInDegrees"] - RES) > 1e-9
+            or abs(geom["jDirectionIncrementInDegrees"] - RES) > 1e-9):
+        raise BadData(f"{key}: grid {geom['gridType']}, expected regular_ll {RES}")
+    grid = values.reshape(geom["Nj"], geom["Ni"])
+    lats = np.round(geom["latitudeOfFirstGridPointInDegrees"] + (1 if geom["jScansPositively"] else -1) * RES * np.arange(geom["Nj"]), 4)
+    lons = np.round(((geom["longitudeOfFirstGridPointInDegrees"] + (-1 if geom["iScansNegatively"] else 1) * RES
+                      * np.arange(geom["Ni"])) + 180) % 360 - 180, 4)
+    row = {v: i for i, v in enumerate(lats)}
+    col = {v: i for i, v in enumerate(lons)}
+    try:
+        return grid[np.ix_([row[v] for v in LATS], [col[v] for v in LONS])].astype(np.float64)
+    except KeyError as e:
+        raise BadData(f"{key}: grid has no point at {e}") from None
+
+
+def fetch_gefs(run: dt.datetime) -> tuple[dict[str, np.ndarray], list[int], None]:
+    """The chance maps from every whole GEFS member: ({field: % [step][row][col]}, [], None), as fetch_model gives
+    its fields. Each member's 6-hour totals are added up first, then each member is held to the threshold, then
+    the members at or over it are counted; hour 0 is 0 everywhere."""
+    steps = MODEL_STEPS["gefs"]
+    shape = (len(steps), len(LATS), len(LONS))
+    water = {m: np.zeros(shape) for m in GEFS_MEMBERS}  # 6-hour precipitation, inches
+    snowy = {m: np.zeros(shape) for m in GEFS_MEMBERS}  # the part of it that fell as snow, inches of water
+    bad: dict[str, str] = {}
+    deadline = time.time() + 15 * 60  # normally under a minute; a stalled server mustn't hold up the update
+
+    def one(member: str, step: int) -> tuple[np.ndarray, np.ndarray]:
+        if member in bad:  # one bad step drops the member: skip its other downloads
+            raise BadData("left out at an earlier step")
+        if len(bad) > len(GEFS_MEMBERS) - GEFS_MIN or time.time() > deadline:  # the chances can't come out whole
+            raise BadData("the ensemble gave up: too many members left out, or 15 minutes passed")
+        rng = gefs_ranges(run, member, step)
+        url = gefs_url(run, member, step)
+        lo, hi = min(a for a, _ in rng.values()), max(b for _, b in rng.values())
+        if hi - lo + 1 <= sum(b - a + 1 for a, b in rng.values()) + 65536:  # next to each other: one request
+            buf = get(url, (lo, hi))
+            parts = {key: buf[a - lo:b - lo + 1] for key, (a, b) in rng.items()}
+            got = len(buf)
+        else:
+            parts = {key: get(url, r) for key, r in rng.items()}
+            got = sum(len(p) for p in parts.values())
+        with _lock:
+            _bytes["gefs"] += got
+        apcp = decode_gefs(parts["apcp"], member, step, "apcp") * MM_TO_IN
+        share = decode_gefs(parts["csnow"], member, step, "csnow")
+        if apcp.min() < -1e-6 or share.min() < -1e-6 or share.max() > 1 + 1e-6:  # packing can leave a hair over
+            raise BadData(f"f{step:03d}: precipitation {apcp.min():.3f} in or snow share {share.min()}-{share.max()}")
+        apcp, share = np.clip(apcp, 0, None), np.clip(share, 0, 1)
+        return apcp, apcp * share
+
+    jobs = {(m, k, s) for m in GEFS_MEMBERS for k, s in enumerate(steps) if s}
+    with cf.ThreadPoolExecutor(WORKERS["gefs"]) as ex:
+        futs = {ex.submit(one, m, s): (m, k, s) for m, k, s in jobs}
+        for f in cf.as_completed(futs):
+            m, k, s = futs[f]
+            try:
+                water[m][k], snowy[m][k] = f.result()
+            except Exception as e:  # noqa: BLE001  a member missing a step or failing a check is dropped
+                bad.setdefault(m, f"f{s:03d}: {type(e).__name__}: {e}")
+    for m in GEFS_MEMBERS:
+        if m in bad:
+            warn(f"GEFS {m} left out: {bad[m]}")
+    used = [m for m in GEFS_MEMBERS if m not in bad]
+    if time.time() > deadline and len(used) < GEFS_MIN:
+        raise DownloadError(f"GEFS downloads took over 15 minutes; {len(used)} members whole")
+    if len(used) < GEFS_MIN:
+        raise BadData(f"only {len(used)} of {len(GEFS_MEMBERS)} GEFS members are whole (need {GEFS_MIN})")
+    _members["gefs"] = len(used)
+    total = {"precip": np.stack([np.cumsum(water[m], axis=0) for m in used]),  # [member][step][row][col]
+             "snow": np.stack([np.cumsum(snowy[m], axis=0) for m in used])}
+    out = {f: 100.0 * (total[what] >= inches).sum(axis=0) / len(used) for f, (what, inches) in CHANCE.items()}
+    return out, [], None
+
+
+def gefs_summary(out: dict[str, np.ndarray], seconds: float) -> str:
+    last = ", ".join(f"{f} {out[f][-1].max():.0f}%" for f in CHANCE_FIELDS)
+    return (f"gefs: {_bytes['gefs'] / 1e6:.0f} MB in {seconds:.0f} s; {_members['gefs']} of {len(GEFS_MEMBERS)} "
+            f"members; highest chances by hour {STEPS[-1]}: {last}")
+
+
 # ---- which run -----------------------------------------------------------------------------------------------
 
 def newest_common_run(now: dt.datetime) -> dt.datetime:
@@ -1015,7 +1250,7 @@ def newest_common_run(now: dt.datetime) -> dt.datetime:
 # ---- output --------------------------------------------------------------------------------------------------
 
 def quantize(model: str, name: str, a: np.ndarray) -> np.ndarray:
-    q = np.round(a * (SCALE.get(name) or XS_SCALE[name]))
+    q = np.round(a * (SCALE.get(name) or XS_SCALE.get(name) or UPPER_SCALE[name]))
     ok = np.isfinite(q)
     lo, hi = (q[ok].min(), q[ok].max()) if ok.any() else (0, 0)
     if lo < -32767 or hi > 32767:
@@ -1037,13 +1272,16 @@ def grid_of(model: str) -> dict:
 def write(run: dt.datetime, models: dict[str, tuple[dict, list[int], dict | None]], absent: dict[str, str]) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     tag = run.strftime("%Y%m%d%H")
-    files, xfiles = {}, {}
+    files, xfiles, ufiles = {}, {}, {}
     for model, (fields, _, xs) in models.items():
         files[model] = {}
         jobs = [(n, fields[n], files) for n in MODEL_FIELDS[model]]
         if xs is not None:
             xfiles[model] = {}
             jobs += [(n, xs[n], xfiles) for n in XS_FIELDS]
+        if model in _upper:
+            ufiles[model] = {}
+            jobs += [(n, _upper[model][n], ufiles) for n in UPPER_FIELDS]
         for name, data, into in jobs:
             fname = f"{model}-{tag}-{name}.bin"
             tmp = OUT / (fname + ".tmp")
@@ -1056,23 +1294,30 @@ def write(run: dt.datetime, models: dict[str, tuple[dict, list[int], dict | None
         "run": run.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "steps": STEPS,  # the time bar's steps; each model's own are in models
         "grid": {"west": WEST, "north": NORTH, "res": RES, "nx": len(LONS), "ny": len(LATS)},  # ECMWF's and GFS's
-        "fields": FIELDS,  # each model's own are the keys of its files
+        "fields": FIELDS + CHANCE_FIELDS,  # each model's own are the keys of its files
         "scale": SCALE,
         "ptypes": PTYPES,
         "units": UNITS,
         "nodata": NODATA,
         "gustWindow": {model: win for model, (_, win, _) in models.items()},  # hours before each step; 0 = at that hour
         "models": {m: {"name": ABOUT[m][0], "about": ABOUT[m][1], "files": files[m], "steps": MODEL_STEPS[m],
-                       "grid": grid_of(m)} for m in models},
-        "absent": absent,  # HRRR or RRFS left out of this run, and why: "not out yet", "files missing", "failed checks"
+                       "grid": grid_of(m), **({"members": _members[m]} if m in _members else {})} for m in models},
+        # HRRR, RRFS or the GFS ensemble left out of this run, and why: "not out yet", "files missing", "failed
+        # checks" (GEFS also "download failed")
+        "absent": absent,
         "xsect": {  # cross sections: cubes [step][level][row][col] and grids [step][row][col] over these steps
             "steps": XS_STEPS, "levels": XS_LEVELS, "fields": XS_FIELDS, "scale": XS_SCALE, "files": xfiles,
+        },
+        "upper": {  # the upper-level map: 500 mb over the western US, [step][row][col] over the time bar's steps
+            "steps": STEPS, "fields": UPPER_FIELDS, "scale": UPPER_SCALE, "units": UPPER_UNITS, "files": ufiles,
+            "grid": {"west": UPPER_BOX[0], "north": UPPER_BOX[3], "dlon": URES, "dlat": URES,
+                     "nx": len(U_LONS), "ny": len(U_LATS)},
         },
     }
     tmp = OUT / "manifest.json.tmp"
     tmp.write_text(json.dumps(manifest, indent=1))
     os.replace(tmp, OUT / "manifest.json")
-    keep = {f for group in (files, xfiles) for per in group.values() for f in per.values()}
+    keep = {f for group in (files, xfiles, ufiles) for per in group.values() for f in per.values()}
     for old in OUT.glob("*.bin"):  # earlier runs, now that the manifest points at this one
         if old.name not in keep:
             old.unlink()
@@ -1108,6 +1353,11 @@ def summary(model: str, out: dict, win: list[int], xs: dict | None, seconds: flo
         xgaps = [n for n in XS_FIELDS if np.isnan(xs[n]).any()]
         text += (f"; cross-section fields with gaps: {xgaps or 'none'}; surface pressure "
                  f"{np.nanmin(xs['xsp']):.0f}-{np.nanmax(xs['xsp']):.0f} hPa")
+    if model in _upper:
+        u = _upper[model]
+        ugaps = {n: int(np.isnan(u[n]).any(axis=(1, 2)).sum()) for n in UPPER_FIELDS}
+        text += (f"; upper-level steps with gaps: { {n: g for n, g in ugaps.items() if g} or 'none'}; 500 mb "
+                 f"{np.nanmin(u['z500']):.0f}-{np.nanmax(u['z500']):.0f} m, wind to {np.nanmax(u['w500']):.0f} mph")
     return text
 
 
@@ -1162,6 +1412,17 @@ def main() -> None:
             warn(f"{name}: {type(e).__name__}: {e}; the page goes up without {name} for this run")
             continue
         print(summary(model, *models[model], time.time() - t0), flush=True)
+    t0 = time.time()  # the GFS ensemble's chances: never stop the update, never fetched again for being late
+    try:
+        if exists(gefs_url(run, GEFS_MEMBERS[-1], STEPS[-1], ".idx")):
+            models["gefs"] = fetch_gefs(run)
+            print(gefs_summary(models["gefs"][0], time.time() - t0), flush=True)
+        else:
+            absent["gefs"] = "not out yet"
+            warn(f"GEFS {run:%Y-%m-%d %H}z isn't out to hour {STEPS[-1]} yet; the page goes up without the chance maps")
+    except Exception as e:  # noqa: BLE001
+        absent["gefs"] = "download failed" if isinstance(e, (requests.RequestException, DownloadError)) else "failed checks"
+        warn(f"GEFS: {type(e).__name__}: {e}; the page goes up without the chance maps")
     write(run, models, absent)
     print(f"wrote {OUT / 'manifest.json'}" + (f"; left out: {absent}" if absent else ""))
     report(True)

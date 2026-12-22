@@ -5,7 +5,7 @@ HRRR to 48. The same hour's run of each model.
 
 The page is the map first: one row of map names (the six everyday ones; the rest under "More"), the model names
 above the map, the time under it with each day marked, then the legend. "Compare" adds a second map with its own
-model names. The cross section, values at towns and how it works are folded below.
+model names. The upper-level map, the cross section, values at towns and how it works are folded below.
 
 - **Rain and snow:** total and 6-hour precipitation, snowfall (10:1), snow depth
 - **Temperature:** temperature, dew point, humidity
@@ -15,8 +15,15 @@ model names. The cross section, values at towns and how it works are folded belo
   level, low/middle/high clouds, visibility, simulated radar, sea-level pressure lines over 6-hour precipitation,
   lightning, hail, smoke near the ground, and snowfall at the models' own snow-to-water ratio. Not every model has
   every one: the model names above a map grey out where one doesn't, and the map switches to a model that does.
+- **Chances** (under More, also 2026-12-21): from the GFS ensemble's 31 runs, the chance of at least 0.1 in of rain
+  or melted snow, or 1, 6 or 12 in of snow, by each time. One source, so the map shows its name instead of the
+  model names, and there is nothing to compare.
 
-Folded below the maps is a **cross section**: a slice of the air along a line, from the ground to 200 mb (about
+Folded below the maps is an **upper-level map** (2026-12-21): the height of the 500 mb level, about 18,000 ft up,
+every 60 m, over the wind speed there, across the western US from ECMWF or GFS, so the troughs and ridges that steer
+Colorado's weather show. It follows the time bar and loads the first time it's opened.
+
+Also folded is a **cross section**: a slice of the air along a line, from the ground to 200 mb (about
 39,000 ft). It can be shaded by temperature, humidity or wind speed, with wind barbs, potential-temperature lines
 and the freezing level drawn over it, for the first 120 hours. There are three named lines, or you can draw your own
 on the map. Cross sections come from ECMWF and GFS only, and load the first time the section is opened.
@@ -31,9 +38,9 @@ python3 serve.py     # preview at http://localhost:8041
 ## Files
 
 - `fetch.py` finds the newest run and downloads only the fields the page uses: byte ranges from each file's index,
-  about 2.7 GB per run (687 MB ECMWF, 1,160 MB GFS, 239 MB HRRR, 591 MB RRFS with its hourly files, measured
-  2026-12-21; 1.64 GB before the added maps, 535 MB before
-  cross sections), with nothing kept on disk. It crops to
+  about 3.2 GB per run (727 MB ECMWF, 1,221 MB GFS, 239 MB HRRR, 591 MB RRFS with their hourly files,
+  374 MB for the GFS ensemble, measured 2026-12-21; 2.7 GB before the chances and the upper-level map, 1.64 GB
+  before the other added maps, 535 MB before cross sections), with nothing kept on disk. It crops to
   35.5–42.5° N, 111–100° W, converts units and writes `web/data/<model>-<run>-<field>.bin` (18 to 25 fields per model;
   about 107 KB each for ECMWF and GFS, 1.48 MB for HRRR, 2.47 MB for RRFS, before GitHub Pages gzips them).
   `web/data/manifest.json` is written last; it gives each model's grid and steps.
@@ -49,11 +56,27 @@ python3 serve.py     # preview at http://localhost:8041
     500, 400, 300, 250 and 200 mb, plus surface pressure, about 840 MB more per run. They're stored as cubes
     `<model>-<run>-xt.bin` etc. ([step][level][row][col], about 0.44 MB each) and surface grids; the page loads
     them when the section comes into view.
+  - The chances come from the GFS ensemble (`noaa-gefs-pds`, the 0.25° `pgrb2sp25` files of the control run and the
+    30 perturbed runs). Each run's 6-hour precipitation buckets are added up, and so is the part that fell as snow
+    (the bucket times the share of its 6 hours the run called snow); each run is held to the threshold, then the runs
+    at or over it are counted. The maps are `gefs-<run>-cp01.bin`, `-cs1`, `-cs6`, `-cs12` (tenths of a percent), and
+    the manifest gives the number of runs used. The ensemble is optional and never stops the update: a run missing a
+    step or failing a check is dropped; with fewer than 25 left, the run not out, or anything else going wrong, the
+    chance maps are left out (`absent`). Its runs finish about two hours before ECMWF's, so it's never fetched again
+    for being late.
+  - The upper-level map reads ECMWF's and GFS's 500 mb height at every step and the 500 mb wind after hour 120 (to
+    hour 120 the wind is cut from the cross section's records), over 139–81° W and 24–54° N at every other 0.25°
+    point: `<model>-<run>-z500.bin` (m) and `-w500.bin` (tenths of a mph), about 0.57 MB each, listed under the
+    manifest's `upper`. A record that fails its checks is no data for that step; this map never stops the update.
   - Every request retries for about a minute on connection errors (before 2026-12-19, 6 of 157 hourly runs had
     failed on one "connection reset by peer").
 - `build_geo.py --src FOLDER` writes `web/data/geo.json` (county lines and outlines, state lines, towns). Run it
   once; it reads Census county and municipality shapes from FOLDER and Natural Earth state lines. The page names
   the county of a map's highest or lowest point from the outlines, on any model's grid.
+- `build_west.py` writes `web/data/geo-west.json` for the upper-level map: coastlines and big lakes, country borders,
+  state and province lines (Mexico's from the 1:10m layer, which the 1:50m one lacks) and 15 cities, from Natural
+  Earth in cartopy's cache. Run it once. The page draws them in a Lambert conformal view (standard parallels 30° and
+  50° N, centered on 110° W) whose projection is written out in `viewer.js`.
 - `palette.py` writes `web/palette.js`, the color ramps. Each ramp is one hue, with lightness steps matched to one
   reference blue.
 - `web/viewer.js` draws the maps in the browser from the grids, with bilinear blending, zoom and hover values. It
@@ -61,16 +84,21 @@ python3 serve.py     # preview at http://localhost:8041
   hover card and town table list. The model names above a map choose its model; picking the one the other map
   shows swaps the two. Past a model's last hour its map says so; picking a model whose run ends before the hour
   shown moves the time to its last hour. Links keep the map, models and hour (`#snow/hrrr+rrfs/48`, `both` =
-  ECMWF and GFS), and the cross section's line only while it's open; a link with a line opens it.
+  ECMWF and GFS; `gefs` for the chances), the cross section's line only while it's open (a link with a line opens
+  it), and `/upper` while the upper-level map is open.
 
 ## Data and credit (keep on the page)
 
 - ECMWF IFS forecast data, accessed from ECMWF's open data portal, © European Centre for Medium-Range Weather
   Forecasts (ECMWF). Licensed under CC BY 4.0, which requires this attribution.
-  - Fields: `tp`, `sf`, `2t`, `2d`, `10u`, `10v`, `10fg`/`10fg3`, `sd`, `rsn`, `tcwv`, `tcc`, `mucape`.
+  - Fields: `tp`, `sf`, `2t`, `2d`, `10u`, `10v`, `10fg`/`10fg3`, `sd`, `rsn`, `tcwv`, `tcc`, `mucape`; `gh`, `u`
+    and `v` at 500 hPa for the upper-level map.
 - GFS 0.25° from NOAA/NCEP via the NOAA Open Data Dissemination bucket on AWS (`noaa-gfs-bdp-pds`).
   - Fields: APCP run total, CSNOW 6-hour average, TMP, DPT 2 m, UGRD/VGRD 10 m, GUST, SNOD, PWAT, TCDC (entire
-    atmosphere, instantaneous), CAPE 180–0 mb above ground.
+    atmosphere, instantaneous), CAPE 180–0 mb above ground; HGT, UGRD and VGRD at 500 mb for the upper-level map.
+- The GFS ensemble (GEFS) 0.25° from NOAA/NCEP via the same program (`noaa-gefs-pds`,
+  `gefs.YYYYMMDD/HH/atmos/pgrb2sp25/{gec00,gep01-gep30}.tHHz.pgrb2s.0p25.fFFF`).
+  - Fields: APCP 6-hour buckets, CSNOW 6-hour averages.
 - HRRR (`noaa-hrrr-bdp-pds`, `hrrr.tHHz.wrfsfcfFF.grib2`) and RRFS (the operational bucket `noaa-rrfs-ops-pds`,
   `rrfs.tHHz.2dfld.3km.fFFF.conus.grib2`) from NOAA/NCEP via the same program.
   - Fields: as GFS, but snowfall from each model's own snowfall as water since the run began (HRRR's accumulated
@@ -206,6 +234,25 @@ python3 serve.py     # preview at http://localhost:8041
 - No outside source checked: radar, rain or snow (rate and kind), smoke, lightning, hail, the models' own snowfall,
   and GFS's cloud layers and highs and lows (Open-Meteo has none of these for these models). They are checked only by
   their GRIB2 numbers, units and plausible values.
+
+2026-12-21, 00z run, the chances and the upper-level map:
+
+- Chances: every value is a whole number of runs out of 31; no chance drops from one step to the next; at every
+  point and step 12 in ≤ 6 in ≤ 1 in of snow ≤ 0.1 in of water (1 in of snow at 10:1 is 0.1 in of water, and the
+  snow is part of the water); hour 0 is 0 everywhere.
+- A separate recount at six towns by hour 72 (Denver, Vail, Steamboat Springs, Durango, Grand Junction, Wolf Creek
+  Pass), with its own index parsing, each record downloaded on its own and decoded with cfgrib, gives the same
+  number of runs for all four thresholds (e.g. Denver 18 of 31 for 1 in of snow, Wolf Creek Pass 10 for 6 in).
+- The town table on the chance maps (136 values at four times) equals the same bilinear samples computed in Python.
+- Open-Meteo's ensemble API documents no way to pick a run, so its GFS ensemble couldn't be lined up with this one.
+- Upper-level map: Open-Meteo's copies of the same runs (single-runs API, `cell_selection=nearest`) at ten places
+  across the West, every 6 hours to 240: ECMWF's and GFS's 500 mb height within 1 m and wind within 0.5 mph (410
+  pairs each). With Open-Meteo's default cell choice, GFS differed by up to 13 m at San Francisco and Salt Lake City,
+  where Open-Meteo moved the request to a neighboring grid point; the other eight places matched either way.
+- A full update for the run left every earlier file unchanged, and wrote the chances and the upper-level fields
+  byte for byte as the separate test fetches had.
+- Mocked update runs (20 cases): the ensemble left out for not being out, failing its checks or a failed download
+  never stops the update or refetches a run the page already has; the earlier HRRR and RRFS cases still pass.
 
 ## Updating and hosting
 

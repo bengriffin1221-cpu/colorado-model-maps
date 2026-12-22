@@ -18,7 +18,8 @@
   const CO = { west: -109.06, east: -102.04, south: 36.99, north: 41.01 };
   const MAJOR = new Set(["Denver", "Colorado Springs", "Fort Collins", "Pueblo", "Grand Junction", "Durango",
     "Alamosa", "Steamboat Springs", "Lamar"]);   // the towns small maps keep
-  const ORDER = ["ecmwf", "gfs", "hrrr", "rrfs"]; // the order maps and table columns go in
+  const ORDER = ["ecmwf", "gfs", "hrrr", "rrfs", "gefs"]; // the order maps and table columns go in
+  const ENS = "gefs";                              // the GFS ensemble: only the chance maps, one source, no model names
   const GLOBAL = ["ecmwf", "gfs"];                 // always loaded: the hover card and the table list them
   let MODELS = [];                                 // the models this run has
   const PAPER = "#f2f2ee", INK = "#0f0f0e";
@@ -27,6 +28,8 @@
 
   const tempBreaks = [];
   for (let t = -30; t <= 95; t += 5) tempBreaks.push(t);
+  const CHANCE_BREAKS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90];   // %; with 31 runs each run is about 3 points
+  const CHANCE_IDX = [1, 2, 3, 5, 6, 7, 8, 10, 11, 12];            // ten steps of a 13-step ramp, light to dark
 
   // breaks are each color's lower edge. With floor, values under the first break are left clear.
   // caption: "max" = most in Colorado, "range" = lowest to highest, "mean" = Colorado's average.
@@ -117,11 +120,29 @@
     asnow: { name: "Snowfall, the models' own ratio", fields: ["asnow"], kind: "total", unit: "in", digits: 1, floor: true,
       breaks: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24, 36, 48], colors: PAL.snow, lut: [0, 200, 0.01], caption: "max",
       title: "Inches of snow, at each model's own snow-to-water ratio", none: "no snow in Colorado" },
+    // the GFS ensemble's chances: the share of its runs with at least this much since the run began ({runs}: how many)
+    cp01: { name: "Chance of rain or snow", fields: ["cp01"], kind: "chance", unit: "%", digits: 0, floor: true,
+      breaks: CHANCE_BREAKS, colors: CHANCE_IDX.map(i => PAL.precip[i]), lut: [0, 100, 0.1], caption: "max",
+      title: "Chance of at least 0.1 inch of rain or melted snow by then: % of the GFS ensemble's {runs} runs",
+      none: "under a 5% chance anywhere in Colorado" },
+    cs1: { name: "Chance of 1 inch of snow", fields: ["cs1"], kind: "chance", unit: "%", digits: 0, floor: true,
+      breaks: CHANCE_BREAKS, colors: CHANCE_IDX.map(i => PAL.snow[i]), lut: [0, 100, 0.1], caption: "max",
+      title: "Chance of at least 1 inch of snow by then: % of the GFS ensemble's {runs} runs (10 inches of snow per inch of water)",
+      none: "under a 5% chance anywhere in Colorado" },
+    cs6: { name: "Chance of 6 inches of snow", fields: ["cs6"], kind: "chance", unit: "%", digits: 0, floor: true,
+      breaks: CHANCE_BREAKS, colors: CHANCE_IDX.map(i => PAL.snow[i]), lut: [0, 100, 0.1], caption: "max",
+      title: "Chance of at least 6 inches of snow by then: % of the GFS ensemble's {runs} runs (10 inches of snow per inch of water)",
+      none: "under a 5% chance anywhere in Colorado" },
+    cs12: { name: "Chance of 12 inches of snow", fields: ["cs12"], kind: "chance", unit: "%", digits: 0, floor: true,
+      breaks: CHANCE_BREAKS, colors: CHANCE_IDX.map(i => PAL.snow[i]), lut: [0, 100, 0.1], caption: "max",
+      title: "Chance of at least 12 inches of snow by then: % of the GFS ensemble's {runs} runs (10 inches of snow per inch of water)",
+      none: "under a 5% chance anywhere in Colorado" },
   };
   // menu entries that hold more than one map: the choice between them shows under the row of maps
   const GROUPS = {
     highlow: { items: [["tmax", "Highs"], ["tmin", "Lows"]] },
     clouds: { items: [["cloud", "All"], ["lcc", "Low"], ["mcc", "Middle"], ["hcc", "High"]] },
+    chance: { items: [["cp01", "0.1 in rain or snow"], ["cs1", "1 in snow"], ["cs6", "6 in"], ["cs12", "12 in"]] },
   };
   const groupOf = product => Object.keys(GROUPS).find(g => GROUPS[g].items.some(([q]) => q === product));
   const lastInGroup = {};               // each group's map last shown, to come back to
@@ -345,7 +366,7 @@
     const p = PRODUCTS[state.product], t = tFull.format(validTime(state.k)), h = M.steps[state.k];
     if (p.kind === "window" && state.k === 0) return `Hour 0 · 6-hour totals start at hour 6`;
     if (p.kind === "day") return `${p.word} on ${dayOf(state.k)} · hour ${h}`;
-    const lead = p.kind === "total" ? "Through " : p.kind === "window" || p.kind === "max6" ? "6 hours to " : "";
+    const lead = p.kind === "total" ? "Through " : p.kind === "chance" ? "By " : p.kind === "window" || p.kind === "max6" ? "6 hours to " : "";
     return `${lead}${t} · hour ${h}`;
   }
 
@@ -730,6 +751,7 @@
 
   function tag(m) { // the small gold label beside a map's name
     if (state.product === "snow" && m.model === "gfs") return "estimate";
+    if (m.model === ENS && state.product !== "cp01") return "estimate"; // its snow, figured as GFS's is
     const kk = KI[m.model][state.k];
     if (state.product !== "gust" || kk < 0) return "";
     const w = (M.gustWindow && M.gustWindow[m.model] || [])[kk] || 0;
@@ -746,7 +768,7 @@
       const f = wantField; wantField = false;
       if (f) for (const m of visible()) m.note = mapNote(m); // before drawing: the ink draws the note
       for (const m of visible()) { if (f) drawField(m); drawInk(m); }
-      if (f) { text(); drawXS(); }
+      if (f) { text(); drawXS(); drawUA(); }
     }, 0);
   }
 
@@ -758,6 +780,10 @@
     $("#when").innerHTML = `${when}${hr ? ` <span class="hr">· ${hr}</span>` : ""}`;
     for (const m of maps) {
       if (!m.model) continue;
+      const ens = m.model === ENS, lab = $(".ens", m.el); // the ensemble: its name in place of the model names
+      $(".tabs", m.el).hidden = ens;
+      lab.hidden = !ens;
+      if (ens) lab.textContent = `${M.models[ENS].name} · ${runs()} runs`;
       for (const b of $$(".tabs button", m.el)) {
         const mm = b.dataset.v, ok = MODELS.includes(mm) && has(mm, state.product);
         b.setAttribute("aria-pressed", String(mm === m.model));
@@ -782,11 +808,13 @@
     more.classList.toggle("on", inMore);
     fitMore();
     $("#compare").setAttribute("aria-pressed", String(SHOWN.length === 2));
+    $("#compare").style.visibility = SHOWN.includes(ENS) ? "hidden" : ""; // nothing to compare the chances with
     $(".zoom .home").hidden = view.k <= 1.001;
     if (hover) card();
     towns();
     const xs = XS_MODELS.length && xsOpen() ? `/${lineHash()}/${state.xsVar}/open` : ""; // only while it's open
-    const hash = `#${state.product}/${modelsToken()}/${M.steps[state.k]}${xs}`;
+    const ua = uaModels().length && uaOpen() ? "/upper" : "";                                // the same
+    const hash = `#${state.product}/${modelsToken()}/${M.steps[state.k]}${xs}${ua}`;
     if (location.hash !== hash) history.replaceState(null, "", hash); // not on every pan or zoom redraw
   }
 
@@ -803,7 +831,7 @@
       return `<div class="lg-bin${cls}">${box}<span>${label}</span></div>`;
     });
     const note = words ? `<div class="lg-note">${words}</div>` : "";
-    return `<div class="lg-title">${p.title}</div><div class="lg-row">${bins.join("")}</div>${note}`;
+    return `<div class="lg-title">${p.title.replace("{runs}", runs())}</div><div class="lg-row">${bins.join("")}</div>${note}`;
   }
 
   function fitMore() { // a select is as wide as its longest option; fit "More" to the words it shows
@@ -845,7 +873,7 @@
     if (!hover || hover.x == null) { el.hidden = true; return; } // x == null: a place hovered in the cross section
     const p = PRODUCTS[state.product], t = nearestTown(hover.lon, hover.lat, 25);
     const rows = cardModels().map(model => {
-      const on = state.models.includes(model);
+      const on = SHOWN.includes(model);
       return `<div class="row${on ? " on" : ""}"><span>${M.models[model].name}</span><b>${valueAt(p, model, hover.lon, hover.lat)}</b></div>`;
     }).join("");
     el.innerHTML = `${t ? `<div class="place">near ${t.name}</div>` : ""}<div class="where">${latlon(hover.lon, hover.lat)}</div>${rows}`;
@@ -887,6 +915,7 @@
 
   // models: one map, or two with Compare; the names above a map choose its model
   const lastHour = model => ST[model][ST[model].length - 1];
+  const runs = () => (M.models[ENS] && M.models[ENS].members) || 31; // the ensemble runs the chances count
   const lastK = model => M.steps.indexOf(lastHour(model));
   let SHOWN = ["ecmwf"];               // the models the maps show: each map's pick if it has this map, else one that does
   const maxK = () => Math.max(...SHOWN.map(lastK));
@@ -919,7 +948,7 @@
 
   function kRange() { // the time bar's steps for this map: 6-hour maps start at hour 6; highs and lows run over the
     const p = PRODUCTS[state.product];    // steps of whole days some shown model's run covers
-    let lo = p.kind === "window" || p.kind === "max6" ? 1 : 0, hi = maxK();
+    let lo = p.kind === "window" || p.kind === "max6" || p.kind === "chance" ? 1 : 0, hi = maxK();
     if (p.kind === "day") {
       const ok = [];
       for (let k = 0; k <= hi; k++) if (SHOWN.some(m => dayOK(m, k))) ok.push(k);
@@ -1001,9 +1030,11 @@
     timer = setTimeout(tick, state.k >= last ? 1400 : 380);
   }
 
-  let hashLine = false;
+  let hashLine = false, hashUpper = false;
   function readHash() {
-    const [product, model, hour, line, xsVar, open] = decodeURIComponent(location.hash.slice(1)).split("/");
+    const parts = decodeURIComponent(location.hash.slice(1)).split("/");
+    hashUpper = parts.includes("upper"); // the upper-level map open: a word no older link has
+    const [product, model, hour, line, xsVar, open] = parts.filter(p => p !== "upper");
     if (LINES[line]) state.line = line;
     else if (line) {
       const n = line.split(",").map(Number);
@@ -1033,6 +1064,7 @@
     window.addEventListener("hashchange", () => { // a link to another map on this page
       readHash(); xsGeom = null; play(false); legend(); setModels(state.models);
       if (hashLine && XS_MODELS.length) $("#xs").open = true;
+      if (hashUpper && uaModels().length) $("#ua").open = true;
     });
     document.addEventListener("keydown", e => {
       if (e.key === "Escape" && drawing) { drawing = null; xsText(); redraw(false); return; } // stop drawing a line
@@ -1621,6 +1653,286 @@
 
   // ---- start -------------------------------------------------------------------------------------------------
 
+  // ---- the upper-level map: 500 mb over the western US --------------------------------------------------------
+
+  // Lambert conformal conic on a sphere, standard parallels 30° and 50° N, centered on 110° W (Snyder 1987, eqs 15-1
+  // to 15-5): the one pair of functions in and out of this map's units
+  const LCC = (() => {
+    const d = Math.PI / 180, p1 = 30 * d, p2 = 50 * d, l0 = -110 * d, q = phi => Math.tan(Math.PI / 4 + phi / 2);
+    const n = Math.log(Math.cos(p1) / Math.cos(p2)) / Math.log(q(p2) / q(p1));
+    const F = Math.cos(p1) * Math.pow(q(p1), n) / n, rho = phi => F / Math.pow(q(phi), n), r0 = rho(40 * d);
+    return {
+      fwd: (lon, lat) => { const r = rho(lat * d), t = n * (lon * d - l0); return [r * Math.sin(t), r0 - r * Math.cos(t)]; },
+      inv: (x, y) => {
+        const dy = r0 - y, r = Math.hypot(x, dy), t = Math.atan2(x, dy);
+        return [(l0 + t / n) / d, (2 * Math.atan(Math.pow(F / r, 1 / n)) - Math.PI / 2) / d];
+      },
+    };
+  })();
+  const UV = (() => { // the view: 133 to 87° W along 40° N, 27 to 52° N along 110° W (fetch.py's UPPER_BOX covers it)
+    const [x0] = LCC.fwd(-133, 40), [x1] = LCC.fwd(-87, 40), [, y0] = LCC.fwd(-110, 27), [, y1] = LCC.fwd(-110, 52);
+    return { x0, x1, y0, y1, aspect: (x1 - x0) / (y1 - y0) };
+  })();
+  const UA_WIND = { breaks: [30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150], colors: PAL.wind, floor: true,
+    lut: [0, 300, 0.1], unit: "mph", digits: 0,
+    title: "Lines: the height of the 500 mb level, about 18,000 ft up, every 60 m (labeled in tens of meters) · shading: the wind there, mph" };
+  const UA = {};                        // model -> field -> Int16Array [step][row][col], or "failed"
+  const uaCache = new Map();            // "model|field|step" -> Float32Array (NaN = no data)
+  const uaIso = new Map();              // "model|step" -> height lines every 60 m in map units, by level
+  let uaLoad = null, uaGeo = null, uaModel = null, uaSeen = false, uaDrawn = "", uaHover = null;
+  let uaSize = { w: 0, h: 0, dpr: 0 }, uaPix = null;
+  const uaModels = () => (M.upper && M.upper.files ? ["ecmwf", "gfs"].filter(m => M.upper.files[m] && M.models[m]) : []);
+  const uaOpen = () => $("#ua").open;
+  const uaShown = () => uaModel || (uaModels().includes(SHOWN[0]) ? SHOWN[0] : uaModels()[0]); // the main map's, until picked
+  const uaK = () => M.upper.steps.indexOf(M.steps[state.k]);
+
+  function loadUA() { // both models' files and the lines, the first time the map opens
+    if (uaLoad || !uaModels().length) return uaLoad;
+    const U = M.upper, n = U.steps.length * U.grid.nx * U.grid.ny;
+    const bin = (m, f) => fetch(`data/${U.files[m][f]}`)
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+      .then(b => { const a = new Int16Array(b); if (a.length !== n) throw new Error(`${a.length} values`); UA[m][f] = a; })
+      .catch(err => { console.warn(`${m} upper-level ${f} didn't load:`, err.message); UA[m][f] = "failed"; });
+    for (const m of uaModels()) UA[m] = {};
+    uaLoad = Promise.all([
+      fetch("data/geo-west.json").then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+        .then(g => { uaGeo = projectGeo(g); })
+        .catch(err => { console.warn("the western map's lines didn't load:", err.message); uaGeo = "failed"; }),
+      ...uaModels().flatMap(m => U.fields.map(f => bin(m, f))),
+    ]).then(() => drawUA(true));
+    drawUA(true);
+    return uaLoad;
+  }
+
+  function projectGeo(g) { // every line and city in map units, once
+    const runs = list => list.map(r => {
+      const out = new Float32Array(r.length * 2);
+      r.forEach(([lon, lat], i) => { const [x, y] = LCC.fwd(lon, lat); out[2 * i] = x; out[2 * i + 1] = y; });
+      return out;
+    });
+    return { coast: runs(g.coast), borders: runs(g.borders), states: runs(g.states), colorado: runs(g.colorado),
+      cities: g.cities.map(c => ({ ...c, xy: LCC.fwd(c.lon, c.lat) })) };
+  }
+
+  function uaStatus(model) { // "ready", "loading" or "failed"
+    const have = M.upper.fields.map(f => UA[model] && UA[model][f]);
+    if (uaGeo === "failed" || have.some(x => x === "failed")) return "failed";
+    return uaGeo && have.every(x => x instanceof Int16Array) ? "ready" : "loading";
+  }
+
+  const uaPx = (x, y) => [(x - UV.x0) / (UV.x1 - UV.x0) * uaSize.w, (UV.y1 - y) / (UV.y1 - UV.y0) * uaSize.h];
+
+  function sizeUA() { // fit the column; each shading pixel's place on the data grid is worked out once per size
+    const f = $("#ua-frame"), w = Math.max(260, Math.floor(f.clientWidth)), h = Math.round(w / UV.aspect);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (uaSize.w === w && uaSize.dpr === dpr) return false;
+    uaSize = { w, h, dpr };
+    f.style.height = `${h + 2 * f.clientTop}px`; // its border too, so the canvas inside is exactly w by h
+    const base = $(".ua-base", f), ink = $(".ua-ink", f);
+    base.width = w; base.height = h;                  // the shading is smooth: CSS pixels, scaled up by the browser
+    ink.width = Math.round(w * dpr); ink.height = Math.round(h * dpr);
+    const g = M.upper.grid;
+    uaPix = new Float32Array(w * h * 2);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const [lon, lat] = LCC.inv(UV.x0 + (x + 0.5) / w * (UV.x1 - UV.x0), UV.y1 - (y + 0.5) / h * (UV.y1 - UV.y0));
+        uaPix[2 * (y * w + x)] = (lon - g.west) / g.dlon; uaPix[2 * (y * w + x) + 1] = (g.north - lat) / g.dlat;
+      }
+    }
+    return true;
+  }
+
+  function uaField(model, f, ku) { // one step of a field (NaN = no data)
+    const key = `${model}|${f}|${ku}`;
+    if (uaCache.has(key)) return uaCache.get(key);
+    const g = M.upper.grid, n = g.nx * g.ny, a = UA[model][f].subarray(ku * n, (ku + 1) * n), s = 1 / M.upper.scale[f];
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = a[i] === M.nodata ? NaN : a[i] * s;
+    if (uaCache.size > 120) uaCache.clear();
+    uaCache.set(key, out);
+    return out;
+  }
+
+  function paintUA(model, ku, st) { // the wind shading
+    const c = $("#ua-frame .ua-base"), ctx = c.getContext("2d"), W = c.width, H = c.height, g = M.upper.grid;
+    const img = ctx.createImageData(W, H), px = new Uint32Array(img.data.buffer);
+    if (st === "ready" && ku >= 0) {
+      const v = uaField(model, "w500", ku), lut = UA_WIND.lutArr, lo = UA_WIND.lutLo, inv = UA_WIND.lutInv, top = UA_WIND.lutMax;
+      for (let p = 0; p < W * H; p++) {
+        const fi = uaPix[2 * p], fj = uaPix[2 * p + 1], i0 = Math.floor(fi), j0 = Math.floor(fj);
+        if (i0 < 0 || j0 < 0 || i0 >= g.nx - 1 || j0 >= g.ny - 1) continue;
+        const wx = fi - i0, wy = fj - j0, b0 = j0 * g.nx + i0, b1 = b0 + g.nx;
+        const t = v[b0] + (v[b0 + 1] - v[b0]) * wx, u = v[b1] + (v[b1 + 1] - v[b1]) * wx, val = t + (u - t) * wy;
+        if (!(val >= lo)) continue;
+        let idx = ((val - lo) * inv + 0.5) | 0;
+        if (idx > top) idx = top;
+        px[p] = lut[idx];
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  function heights(model, ku) { // the 500 mb height every 60 m, as segments in map units
+    const key = `${model}|${ku}`;
+    if (uaIso.has(key)) return uaIso.get(key);
+    const g = M.upper.grid, a = uaField(model, "z500", ku), at = (i, j) => LCC.fwd(g.west + i * g.dlon, g.north - j * g.dlat);
+    let lo = Infinity, hi = -Infinity;
+    for (const v of a) if (v === v) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    const levels = [];
+    for (let L = Math.ceil(lo / 60) * 60; L <= hi; L += 60) {
+      const segs = contour(a, g.nx, g.ny, L).map(([p, q]) => [at(p[0], p[1]), at(q[0], q[1])]);
+      if (segs.length) levels.push({ L, segs });
+    }
+    if (uaIso.size > 200) uaIso.clear();
+    uaIso.set(key, levels);
+    return levels;
+  }
+
+  function drawUAInk() { // lines, height labels, cities, the note and the crosshair
+    const c = $("#ua-frame .ua-ink"), ctx = c.getContext("2d"), { w: W, h: H, dpr } = uaSize;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const model = uaShown(), ku = uaK(), st = uaStatus(model), geo = uaGeo && uaGeo !== "failed" ? uaGeo : null;
+    const note = st === "loading" ? "Loading…" : st === "failed" ? "This map didn't load" : ku < 0 ? "No data at this hour" : "";
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    if (geo) {
+      const lines = (runs, color, width) => {
+        ctx.beginPath();
+        for (const r of runs) for (let i = 0; i < r.length; i += 2) { const [x, y] = uaPx(r[i], r[i + 1]); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+        ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+      };
+      lines(geo.states, "rgba(15,15,14,0.24)", 0.6);
+      lines(geo.borders, "rgba(15,15,14,0.5)", 0.9);
+      lines(geo.coast, "rgba(15,15,14,0.6)", 0.9);
+      lines(geo.colorado, INK, 1.5);
+    }
+    ctx.font = `600 12px ${DISPLAY}`;
+    const cities = note || !geo ? [] : geo.cities.filter(t => W >= 560 || t.tier === 0).map(t => {
+      const [x, y] = uaPx(t.xy[0], t.xy[1]), w = ctx.measureText(t.name).width, left = x + 8 + w > W - 4;
+      return { ...t, x, y, left, box: left ? [x - 8 - w - 4, y - 8, x + 4, y + 8] : [x - 4, y - 8, x + 8 + w + 4, y + 8] };
+    }).filter(t => t.x > 4 && t.x < W - 4 && t.y > 8 && t.y < H - 8);
+    if (!note) {
+      const levels = heights(model, ku);
+      ctx.strokeStyle = "rgba(15,15,14,0.8)"; ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (const { segs } of levels) for (const [p, q] of segs) { const a = uaPx(p[0], p[1]), b = uaPx(q[0], q[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+      ctx.stroke();
+      // labels in tens of meters (564 is 5,640 m), on each line about a third and two thirds of the way across, clear of
+      // the cities and of each other
+      ctx.font = `500 10.5px ${MONO}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const placed = cities.map(t => t.box);
+      const clear = (x, y) => placed.every(([a, b, cc, d]) => x + 14 < a || x - 14 > cc || y + 7 < b || y - 7 > d);
+      for (const { L, segs } of levels) {
+        for (const tx of [W * 0.3, W * 0.72]) {
+          let best = null, bd = Infinity;
+          for (const [p, q] of segs) {
+            const a = uaPx(p[0], p[1]), b = uaPx(q[0], q[1]), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+            if (x < 16 || y < 10 || x > W - 16 || y > H - 10 || Math.abs(x - tx) > W * 0.14 || !clear(x, y)) continue;
+            const dd = Math.abs(x - tx) + Math.abs(y - H / 2) * 0.2;
+            if (dd < bd) { bd = dd; best = [x, y]; }
+          }
+          if (!best) continue;
+          placed.push([best[0] - 14, best[1] - 7, best[0] + 14, best[1] + 7]);
+          const label = String(Math.round(L / 10));
+          ctx.lineWidth = 3.4; ctx.strokeStyle = "rgba(242,242,238,0.95)"; ctx.strokeText(label, best[0], best[1]);
+          ctx.fillStyle = INK; ctx.fillText(label, best[0], best[1]);
+        }
+      }
+    }
+    ctx.font = `600 12px ${DISPLAY}`; ctx.textBaseline = "middle";
+    for (const t of cities) {
+      ctx.beginPath(); ctx.arc(t.x, t.y, 2.7, 0, 2 * Math.PI);
+      ctx.fillStyle = INK; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = PAPER; ctx.stroke();
+      const tx = t.left ? t.x - 6 : t.x + 6;
+      ctx.textAlign = t.left ? "right" : "left";
+      ctx.lineWidth = 3.2; ctx.strokeStyle = "rgba(242,242,238,0.9)"; ctx.strokeText(t.name, tx, t.y);
+      ctx.fillStyle = INK; ctx.fillText(t.name, tx, t.y);
+    }
+    if (note) { // nothing to show: say why, in a box in the middle
+      ctx.font = `500 13px ${MONO}`; ctx.textAlign = "center";
+      const w = Math.ceil(ctx.measureText(note).width) + 24, x0 = Math.round(W / 2 - w / 2), y0 = Math.round(H / 2 - 16);
+      ctx.fillStyle = PAPER; ctx.fillRect(x0, y0, w, 32);
+      ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, 31);
+      ctx.fillStyle = INK; ctx.fillText(note, x0 + w / 2, y0 + 16.5);
+    }
+    if (uaHover) {
+      const { x, y } = uaHover;
+      ctx.beginPath();
+      ctx.moveTo(x - 9, y); ctx.lineTo(x - 3, y); ctx.moveTo(x + 3, y); ctx.lineTo(x + 9, y);
+      ctx.moveTo(x, y - 9); ctx.lineTo(x, y - 3); ctx.moveTo(x, y + 3); ctx.lineTo(x, y + 9);
+      ctx.strokeStyle = PAPER; ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+
+  function uaCard() { // both models' height and wind at the place hovered
+    const el = $("#ua-card"), ku = uaK(), g = M.upper.grid;
+    const ready = uaModels().filter(m => uaStatus(m) === "ready");
+    if (!uaHover || ku < 0 || !ready.length) { el.hidden = true; return; }
+    const { lon, lat } = uaHover, shown = uaShown();
+    if (!(sample(uaField(ready[0], "z500", ku), g, lon, lat) > 0)) { el.hidden = true; return; }
+    let near = null, bd = 120; // a city within 120 km
+    for (const t of uaGeo.cities) { const d = km(lon, lat, t.lon, t.lat); if (d < bd) { bd = d; near = t; } }
+    const rows = ready.map(m => {
+      const z = sample(uaField(m, "z500", ku), g, lon, lat), w = sample(uaField(m, "w500", ku), g, lon, lat);
+      return `<div class="row${m === shown ? " on" : ""}"><span>${M.models[m].name}</span><b>${Math.round(z).toLocaleString("en-US")} m · ${Math.round(w)} mph</b></div>`;
+    }).join("");
+    el.innerHTML = `${near ? `<div class="place">near ${near.name}</div>` : ""}<div class="where">${latlon(lon, lat)}</div>${rows}`;
+    el.hidden = false;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let x = uaHover.x + 16, y = uaHover.y + 16;
+    if (x + w > uaSize.w) x = uaHover.x - w - 16;
+    if (y + h > uaSize.h) y = uaHover.y - h - 16;
+    el.style.left = `${Math.max(0, x)}px`; el.style.top = `${Math.max(0, y)}px`;
+  }
+
+  function drawUA(force) { // redraws only while open and on screen, and only when what it shows has changed
+    if (!uaModels().length || !uaOpen()) return;
+    const model = uaShown(), ku = uaK(), st = uaStatus(model);
+    for (const b of $$("#ua-model button")) {
+      b.setAttribute("aria-pressed", String(b.dataset.v === model));
+      b.disabled = !uaModels().includes(b.dataset.v);
+    }
+    $("#ua-when").textContent = `${tFull.format(validTime(state.k))} · hour ${M.steps[state.k]}`;
+    const resized = sizeUA();
+    const key = [model, ku, st, uaSize.w, uaSize.dpr].join("|");
+    if (!force && !resized && (!uaSeen || key === uaDrawn)) return;
+    uaDrawn = key;
+    paintUA(model, ku, st);
+    drawUAInk();
+    $("#ua-frame .ua-base").setAttribute("aria-label",
+      `${M.models[model].name} 500 mb heights and winds over the western US, ${tFull.format(validTime(state.k))}, hour ${M.steps[state.k]}`);
+    if (uaHover) uaCard();
+  }
+
+  function wireUA() {
+    buildLut(UA_WIND);
+    $("#ua-legend").innerHTML = legendHTML(UA_WIND, "");
+    for (const b of $$("#ua-model button")) b.addEventListener("click", () => { uaModel = b.dataset.v; drawUA(true); });
+    const f = $("#ua-frame");
+    const move = e => {
+      const r = f.getBoundingClientRect(), x = e.clientX - r.left - f.clientLeft, y = e.clientY - r.top - f.clientTop; // inside the border
+      if (x < 0 || y < 0 || x > uaSize.w || y > uaSize.h) { leave(); return; }
+      const [lon, lat] = LCC.inv(UV.x0 + x / uaSize.w * (UV.x1 - UV.x0), UV.y1 - y / uaSize.h * (UV.y1 - UV.y0));
+      uaHover = { x, y, lon, lat };
+      drawUAInk(); uaCard();
+    };
+    const leave = () => { if (!uaHover) return; uaHover = null; drawUAInk(); uaCard(); };
+    f.addEventListener("pointermove", e => { if (e.pointerType === "mouse") move(e); });
+    f.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") move(e); });
+    f.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") leave(); });
+    new IntersectionObserver(es => { // redraw only while on screen
+      uaSeen = es.some(e => e.isIntersecting);
+      if (uaSeen && uaOpen()) { loadUA(); drawUA(); }
+    }, { rootMargin: "400px" }).observe($("#ua"));
+    $("#ua").addEventListener("toggle", () => { // its files load the first time it opens
+      if (uaOpen()) { loadUA(); drawUA(true); } else { uaHover = null; uaCard(); }
+      text();
+    });
+    let rt = 0;
+    new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => drawUA(), 80); }).observe(f);
+  }
+
   async function init() {
     try {
       M = await (await fetch("data/manifest.json", { cache: "no-cache" })).json();
@@ -1660,7 +1972,7 @@
       b.disabled = !on;
       b.title = on ? M.models[m].about : `${m.toUpperCase()} ${absent(m)}`;
     }
-    const gone = ORDER.filter(m => !MODELS.includes(m)); // a quiet line only when a model is missing
+    const gone = ORDER.filter(m => m !== ENS && !MODELS.includes(m)); // a quiet line only when a model is missing
     if (gone.length) { $("#note").textContent = gone.map(m => `${m.toUpperCase()} ${absent(m)}.`).join(" "); $("#note").hidden = false; }
 
     const run = runTime();
@@ -1672,9 +1984,11 @@
     readHash();
     wire();
     if (XS_MODELS.length) wireXS(); else $("#xs").hidden = true;
+    if (uaModels().length) wireUA(); else $("#ua").hidden = true;
     legend();
     setModels(state.models);
     if (hashLine && XS_MODELS.length) $("#xs").open = true;
+    if (hashUpper && uaModels().length) $("#ua").open = true;
     if (document.fonts) document.fonts.ready.then(() => { fitMore(); redraw(false); });
   }
 
