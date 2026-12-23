@@ -79,7 +79,10 @@ python3 serve.py     # preview at http://localhost:8041
   50° N, centered on 110° W) whose projection is written out in `viewer.js`.
 - `palette.py` writes `web/palette.js`, the color ramps. Each ramp is one hue, with lightness steps matched to one
   reference blue.
-- `web/viewer.js` draws the maps in the browser from the grids, with bilinear blending, zoom and hover values. It
+- `web/viewer.js` draws the maps in the browser from the grids, with bilinear blending, zoom and hover values. The page
+  fits the window and refits when it changes: the map is as tall as the window allows, and in a short window it gets
+  wider than the state's shape, showing more of the neighbors, so the map names keep to one line (`size()` and
+  `fitNames()`; check changes at 1280×680, 1440×789 and a phone's 375×812). It
   loads a map's files the first time that map is picked: the shown models' and always ECMWF's and GFS's, which the
   hover card and town table list. The model names above a map choose its model; picking the one the other map
   shows swaps the two. Past a model's last hour its map says so; picking a model whose run ends before the hour

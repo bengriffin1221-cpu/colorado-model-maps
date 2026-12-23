@@ -77,6 +77,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .more select.on { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%230f0f0e' stroke-width='1.6'/%3E%3C/svg%3E"); }
 .more select option { color: var(--ink); font-weight: 400; }
 @media (max-width: 600px) { .pick { gap: 0 16px; } .pick button, .more select { font-size: 14.5px; } }
+.pick.one { flex-wrap: nowrap; } /* set by the page when they fit on a line, with the space between them */
+.pick.small button, .pick.small .more select { font-size: 14px; }
+.more select { overflow: hidden; text-overflow: ellipsis; }
 
 .variants { border-bottom: 1px solid var(--rule); } /* a second choice for entries holding several maps */
 .variants[hidden] { display: none; }

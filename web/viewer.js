@@ -14,6 +14,8 @@
   const HOME = { west: -109.95, east: -101.15, south: 36.55, north: 41.45 }; // the whole-state view
   const KX = Math.cos(39 * Math.PI / 180);   // a degree of longitude is this much of a degree of latitude here
   const ASPECT = ((HOME.east - HOME.west) * KX) / (HOME.north - HOME.south);
+  const WIDEST = 1.24;                       // a map can be this much wider than that: past it the data ends (111, 100° W)
+  const NAMES = 775;                         // px: a comfortable line of map names, whichever one "More" shows
   const MAX_ZOOM = 6;
   const CO = { west: -109.06, east: -102.04, south: 36.99, north: 41.01 };
   const MAJOR = new Set(["Denver", "Colorado Springs", "Fort Collins", "Pueblo", "Grand Junction", "Durango",
@@ -117,7 +119,7 @@
     smoke: { name: "Smoke", fields: ["smoke"], kind: "now", unit: "µg/m³", digits: 0, floor: true,
       breaks: [2, 5, 9, 20, 35, 55, 125], colors: PAL.smoke, lut: [0, 3000, 0.1], caption: "max",
       title: "Smoke near the ground, micrograms per cubic meter", none: "no smoke in Colorado" },
-    asnow: { name: "Snowfall, the models' own ratio", fields: ["asnow"], kind: "total", unit: "in", digits: 1, floor: true,
+    asnow: { name: "Models' own snowfall", fields: ["asnow"], kind: "total", unit: "in", digits: 1, floor: true,
       breaks: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24, 36, 48], colors: PAL.snow, lut: [0, 200, 0.01], caption: "max",
       title: "Inches of snow, at each model's own snow-to-water ratio", none: "no snow in Colorado" },
     // the GFS ensemble's chances: the share of its runs with at least this much since the run began ({runs}: how many)
@@ -406,27 +408,32 @@
 
   const visible = () => maps.filter(m => !m.el.hidden);
 
-  function size() {
+  function size() { // fit the page to the window; true if that changed the maps' size
     const vis = visible();
-    if (!vis.length) return;
+    if (!vis.length) return false;
     // Compare and zoom go where there's room: beside the model names over one map (or two stacked on a phone),
     // beside the map names over two side by side
     const host = vis.length === 2 && window.matchMedia("(min-width: 761px)").matches ? $(".bar") : $(".head", maps[0].el);
     if ($("#tools").parentElement !== host) host.append($("#tools"));
-    // the page is one centered column: with one map, as wide as a map that fits the window with the map names
-    // above it (about 160 px) and the time bar and legend below (about 165 px); with two, the full 1240 px
-    const one = Math.round(Math.max(320, window.innerHeight - 325) * ASPECT) + 48;
-    document.documentElement.style.setProperty("--col", `${vis.length === 1 ? Math.min(1240, Math.max(560, one)) : 1240}px`);
+    // The page is one centered column. A map is as tall as the window allows, with the map names above it (about
+    // 160 px) and the time bar and legend below (about 165 px), and 367 px at least. One map is as wide as the
+    // whole-state view at that height, or in a short window wider, so the map names have room for one line: the state
+    // stays the same size, with more of its neighbors on either side. Two maps take the full 1240 px.
+    const tall = Math.max(367, window.innerHeight - 325);
+    const one = Math.round(Math.max(tall * ASPECT, Math.min(NAMES, tall * ASPECT * WIDEST))) + 48;
+    document.documentElement.style.setProperty("--col", `${vis.length === 1 ? Math.min(1240, one) : 1240}px`);
+    fitNames();
     const w = Math.max(200, Math.floor(vis[0].frame.clientWidth));
-    const h = Math.round(w / ASPECT);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const h = Math.round(Math.min(w / ASPECT, Math.max(tall, w / (ASPECT * WIDEST))));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+    if (w === view.W && h === view.H && maps.every(m => m.ink.width === cw && m.ink.height === ch)) return false;
     for (const m of maps) {
       m.frame.style.height = `${h}px`;
-      for (const c of [m.field, m.ink]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+      for (const c of [m.field, m.ink]) { c.width = cw; c.height = ch; }
     }
-    const k = view.k, cx = view.cx, cy = view.cy;
-    view.W = w; view.H = h; view.k = k; view.cx = cx; view.cy = cy;
+    view.W = w; view.H = h;
     clampView();
+    return true;
   }
 
   function drawField(m) {
@@ -834,11 +841,33 @@
     return `<div class="lg-title">${p.title.replace("{runs}", runs())}</div><div class="lg-row">${bins.join("")}</div>${note}`;
   }
 
+  const pen = document.createElement("canvas").getContext("2d");
+  function moreWidth(text, weight) { // what "More" needs to show these words, its arrow included
+    const cs = getComputedStyle($("#more"));
+    pen.font = `${weight || cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    return Math.ceil(pen.measureText(text).width) + 18;
+  }
+
+  let moreMax = Infinity;               // the room "More" has at the end of the line of map names
   function fitMore() { // a select is as wide as its longest option; fit "More" to the words it shows
-    const sel = $("#more"), opt = sel.options[sel.selectedIndex], cs = getComputedStyle(sel);
-    const c = fitMore.ctx || (fitMore.ctx = document.createElement("canvas").getContext("2d"));
-    c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-    sel.style.width = `${Math.ceil(c.measureText(opt ? opt.text : "More").width) + 18}px`;
+    const sel = $("#more"), opt = sel.options[sel.selectedIndex];
+    sel.style.width = `${Math.min(moreMax, moreWidth(opt ? opt.text : "More"))}px`;
+  }
+
+  function fitNames() { // the map names on one line: 22 px apart, or closer, or a size smaller. The spacing leaves room
+    const pick = $("#product"), bar = pick.parentElement, tools = $("#tools"); // for the longest name under "More", so
+    const names = $$("#product > button"), n = names.length;                   // it stays put whichever one is picked
+    pick.classList.remove("one", "small"); pick.style.columnGap = ""; moreMax = Infinity;
+    if (window.matchMedia("(min-width: 601px)").matches) { // on a phone they wrap
+      const room = bar.clientWidth - (tools.parentElement === bar ? tools.offsetWidth + 22 : 0);
+      const free = () => room - names.reduce((s, b) => s + b.getBoundingClientRect().width, 0);
+      const longest = () => Math.max(...[...$("#more").options].map(o => moreWidth(o.text, 650)));
+      if ((free() - longest()) / n < 12) pick.classList.add("small");
+      const gap = Math.max(11, Math.min(22, Math.floor((free() - longest()) / n))), left = Math.floor(free() - gap * n);
+      if (left >= 100) { pick.classList.add("one"); pick.style.columnGap = `${gap}px`; moreMax = left; }
+      else pick.classList.remove("small"); // too narrow for a line: they wrap here too
+    }
+    fitMore();
   }
 
   function ptypeLegend(p) { // three rows (rain, snow, a mix or ice) of four rate steps, the rates under the last
@@ -1141,7 +1170,9 @@
     }
 
     let rt = 0;
-    new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { size(); ticks(); redraw(true); }, 60); }).observe($("#maps"));
+    const refit = () => { clearTimeout(rt); rt = setTimeout(() => { if (size()) { ticks(); redraw(true); } }, 60); };
+    new ResizeObserver(refit).observe($("#maps"));
+    window.addEventListener("resize", refit); // the map is as tall as the window allows, which #maps alone can't tell
   }
 
   // ---- cross sections ----------------------------------------------------------------------------------------
@@ -1989,7 +2020,7 @@
     setModels(state.models);
     if (hashLine && XS_MODELS.length) $("#xs").open = true;
     if (hashUpper && uaModels().length) $("#ua").open = true;
-    if (document.fonts) document.fonts.ready.then(() => { fitMore(); redraw(false); });
+    if (document.fonts) document.fonts.ready.then(() => { fitNames(); redraw(false); }); // the words' real widths
   }
 
   init();
