@@ -3,9 +3,12 @@
 ECMWF, GFS, HRRR and RRFS forecasts for Colorado, every 6 hours: ECMWF and GFS out to 10 days, RRFS to 84 hours,
 HRRR to 48. The same hour's run of each model.
 
-The page is the map first: one row of map names (the six everyday ones; the rest under "More"), the model names
-above the map, the time under it with each day marked, then the legend. "Compare" adds a second map with its own
-model names. The upper-level map, the cross section, values at towns and how it works are folded below.
+The page is the map first: one row of map names (the six everyday ones; the rest under "More"), the model names on
+the map's left with "Compare" and the zoom buttons on its right (all of them above it in a narrow window), and the
+legend and the time, with each day marked, under it. "Compare" adds a second map with its own model names. The
+upper-level map, the cross section, values at towns and how it works are folded below. The page is cream with dark
+ink, in Helvetica or Arial (no web fonts), and the maps show only Colorado, with its mountains shaded under the
+weather.
 
 - **Rain and snow:** total and 6-hour precipitation, snowfall (10:1), snow depth
 - **Temperature:** temperature, dew point, humidity
@@ -77,12 +80,20 @@ python3 serve.py     # preview at http://localhost:8041
   state and province lines (Mexico's from the 1:10m layer, which the 1:50m one lacks) and 15 cities, from Natural
   Earth in cartopy's cache. Run it once. The page draws them in a Lambert conformal view (standard parallels 30° and
   50° N, centered on 110° W) whose projection is written out in `viewer.js`.
+- `build_relief.py --src FILE` writes the two terrain pictures from ETOPO 2022's 30-arc-second heights (a netCDF with
+  lat, lon and z). Run it once and commit both; the hourly update can't make them.
+  - `web/relief.jpg` is light and shadow only, gray where the ground is flat. The page blends it over the weather
+    (hard-light, 0.46, fading past 2× zoom). The colors carry numbers in how light they are, so the shading keeps
+    only fine detail and is capped and evened out: a broad dark slope would read as more snow.
+  - `web/ground.jpg` is soft cream terrain, shown where a map has nothing to draw. Without either picture the maps
+    still draw, on plain cream.
 - `palette.py` writes `web/palette.js`, the color ramps. Each ramp is one hue, with lightness steps matched to one
   reference blue.
 - `web/viewer.js` draws the maps in the browser from the grids, with bilinear blending, zoom and hover values. The page
-  fits the window and refits when it changes: the map is as tall as the window allows, and in a short window it gets
-  wider than the state's shape, showing more of the neighbors, so the map names keep to one line (`size()` and
-  `fitNames()`; check changes at 1280×680, 1440×789 and a phone's 375×812). It
+  fits the window and refits when it changes: the map is as tall as the window allows, and the map names keep to one
+  line (`size()` and `fitNames()`; check changes at 1280×680, 1440×789 and a phone's 375×812). Town names are dark
+  over light colors and cream over dark ones (`nameInk()`), and a small town's waits for more zoom where it would run
+  into a bigger one's. It
   loads a map's files the first time that map is picked: the shown models' and always ECMWF's and GFS's, which the
   hover card and town table list. The model names above a map choose its model; picking the one the other map
   shows swaps the two. Past a model's last hour its map says so; picking a model whose run ends before the hour
@@ -96,6 +107,8 @@ python3 serve.py     # preview at http://localhost:8041
   Forecasts (ECMWF). Licensed under CC BY 4.0, which requires this attribution.
   - Fields: `tp`, `sf`, `2t`, `2d`, `10u`, `10v`, `10fg`/`10fg3`, `sd`, `rsn`, `tcwv`, `tcc`, `mucape`; `gh`, `u`
     and `v` at 500 hPa for the upper-level map.
+- Terrain: NOAA National Centers for Environmental Information, ETOPO 2022 global relief model,
+  https://doi.org/10.25921/fd45-gt74 (public domain).
 - GFS 0.25° from NOAA/NCEP via the NOAA Open Data Dissemination bucket on AWS (`noaa-gfs-bdp-pds`).
   - Fields: APCP run total, CSNOW 6-hour average, TMP, DPT 2 m, UGRD/VGRD 10 m, GUST, SNOD, PWAT, TCDC (entire
     atmosphere, instantaneous), CAPE 180–0 mb above ground; HGT, UGRD and VGRD at 500 mb for the upper-level map.
@@ -257,6 +270,20 @@ python3 serve.py     # preview at http://localhost:8041
 - Mocked update runs (20 cases): the ensemble left out for not being out, failing its checks or a failed download
   never stops the update or refetches a run the page already has; the earlier HRRR and RRFS cases still pass.
 
+2026-12-23, the cream look:
+
+- The shading against the legend: over the snow and precipitation colors, averaged over about 3 km, 83% of the state
+  keeps its step, 16% moves one and 1.6% two or more, with almost no lean toward dark (0.06 of a step). Plain
+  hillshading at the strength first tried moved 10% of the state two or more steps, nearly all of it darker.
+- The terrain lines up with the map: the match is best with no shift (a two-pixel shift drops it from 0.96 to 0.68),
+  and the highest point near Mount Elbert, Pikes Peak, Blanca Peak and Longs Peak is within 0.2 km of the real summit.
+- The hover card equals the town table at all 34 towns, and the cursor's place is within 0.005°.
+- Thirteen window sizes from 375×667 to 2560×1300, with one map and with two: nothing runs off the side; in windows
+  at least 640 px tall and 761 px wide a map, its legend and its time bar fit without scrolling.
+- Turning a phone with the value cards open closes them, and the page stays as wide as the screen.
+- All 31 maps drawn and looked at; also with HRRR, RRFS, the ensemble, the upper-level data and both terrain pictures
+  missing.
+
 ## Updating and hosting
 
 `.github/workflows/update.yml` runs on GitHub every hour at :40.
@@ -271,6 +298,8 @@ python3 serve.py     # preview at http://localhost:8041
 - Before cross sections, a publishing run took 1.5–7.5 minutes (Dec 14–19), almost all of it ECMWF's 210 MB
   (229–382 s from GitHub that week). Cross sections add about 2.5 times the ECMWF bytes, so expect roughly 10–15
   minutes more. The job stops after 90 minutes.
+- When `style.css`, `palette.js` or `viewer.js` changes, change the `?v=` date on all three in `index.html`. GitHub
+  Pages lets browsers keep files for 10 minutes, so a reload just after an update could otherwise mix old and new.
 - The forecast data is never committed (see `.gitignore`).
 - GitHub turns off scheduled workflows in a public repository after 60 days without a commit, so the workflow makes
   an empty commit when the last one is 45 days old.

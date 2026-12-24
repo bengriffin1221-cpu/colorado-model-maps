@@ -11,11 +11,13 @@
 
   const PAL = window.PALETTE;
   const TZ = "America/Denver";
-  const HOME = { west: -109.95, east: -101.15, south: 36.55, north: 41.45 }; // the whole-state view
+  const HOME = { west: -109.09, east: -102.01, south: 36.965, north: 41.03 }; // the map: Colorado and a hair around it
   const KX = Math.cos(39 * Math.PI / 180);   // a degree of longitude is this much of a degree of latitude here
   const ASPECT = ((HOME.east - HOME.west) * KX) / (HOME.north - HOME.south);
-  const WIDEST = 1.24;                       // a map can be this much wider than that: past it the data ends (111, 100° W)
-  const NAMES = 775;                         // px: a comfortable line of map names, whichever one "More" shows
+  const SIDE = 130;                          // px beside a lone map: the model names on its left, the tools on its right
+  // the terrain pictures (build_relief.py): the box they cover, and how strongly the light and shadow mix into the maps'
+  // colors (read that script before raising it: the colors carry the numbers)
+  const RELIEF = { west: -109.2, north: 41.15, lon: 7.3, lat: 4.3, strength: 0.46 };
   const MAX_ZOOM = 6;
   const CO = { west: -109.06, east: -102.04, south: 36.99, north: 41.01 };
   const MAJOR = new Set(["Denver", "Colorado Springs", "Fort Collins", "Pueblo", "Grand Junction", "Durango",
@@ -24,9 +26,8 @@
   const ENS = "gefs";                              // the GFS ensemble: only the chance maps, one source, no model names
   const GLOBAL = ["ecmwf", "gfs"];                 // always loaded: the hover card and the table list them
   let MODELS = [];                                 // the models this run has
-  const PAPER = "#f2f2ee", INK = "#0f0f0e";
-  const DISPLAY = '"Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  const MONO = '"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+  const PAPER = "#f7f4ec", INK = "#26231e", GROUND = "#f2ecdf";
+  const FACE = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 
   const tempBreaks = [];
   for (let t = -30; t <= 95; t += 5) tempBreaks.push(t);
@@ -38,58 +39,58 @@
   const PRODUCTS = {
     precip: { name: "Total precipitation", fields: ["precip"], kind: "total", unit: "in", digits: 2, floor: true,
       breaks: [0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8], colors: PAL.precip, lut: [0, 12, 0.001],
-      title: "Inches of precipitation", caption: "max", none: "none in Colorado" },
+      title: "Precipitation, inches", caption: "max", none: "none in Colorado" },
     precip6: { name: "6-hour precipitation", fields: ["precip"], kind: "window", unit: "in", digits: 2, floor: true,
       breaks: [0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2], colors: PAL.precip, lut: [0, 4, 0.001],
-      title: "Inches of precipitation in 6 hours", caption: "max", none: "none in Colorado" },
+      title: "Precipitation in 6 hours, inches", caption: "max", none: "none in Colorado" },
     snow: { name: "Total snowfall", fields: ["snow"], kind: "total", unit: "in", digits: 1, floor: true,
       breaks: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24, 36, 48], colors: PAL.snow, lut: [0, 80, 0.01],
-      title: "Inches of snow, at 10 inches of snow per inch of water", caption: "max", none: "no snow in Colorado" },
+      title: "Snow, inches", caption: "max", none: "no snow in Colorado" },
     depth: { name: "Snow depth", fields: ["depth"], kind: "now", unit: "in", digits: 1, floor: true,
       breaks: [0.5, 1, 2, 4, 6, 8, 12, 18, 24, 36, 48, 60, 72], colors: PAL.snow, lut: [0, 200, 0.05],
-      title: "Inches of snow on the ground", caption: "max", none: "no snow on the ground in Colorado" },
+      title: "Snow on the ground, inches", caption: "max", none: "no snow on the ground in Colorado" },
     temp: { name: "Temperature", fields: ["temp"], kind: "now", unit: "°F", digits: 0, floor: false,
       breaks: tempBreaks, colors: [...PAL.cold].reverse().concat([PAL.neutral], PAL.warm), lut: [-60, 130, 0.1],
-      title: "Degrees Fahrenheit, 2 m above ground", caption: "range" },
+      title: "Temperature, °F", caption: "range" },
     dewpt: { name: "Dew point", fields: ["dewpt"], kind: "now", unit: "°F", digits: 0, floor: false,
       breaks: [-10, 0, 10, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65], colors: PAL.moist, lut: [-70, 100, 0.1],
-      title: "Dew point, °F, 2 m above ground", caption: "range" },
+      title: "Dew point, °F", caption: "range" },
     rh: { name: "Humidity", fields: ["temp", "dewpt"], derive: "rh", kind: "now", unit: "%", digits: 0, floor: false,
       breaks: [10, 20, 30, 40, 60, 70, 80, 90], colors: [...PAL.dry].reverse().concat([PAL.neutral], PAL.wet),
-      lut: [0, 100, 0.1], title: "Relative humidity, %", caption: "range" },
+      lut: [0, 100, 0.1], title: "Humidity, %", caption: "range" },
     wind: { name: "Wind", fields: ["wind"], kind: "now", unit: "mph", digits: 0, floor: true,
       breaks: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80], colors: PAL.wind, lut: [0, 160, 0.1],
-      title: "Wind speed 10 m (33 ft) above ground, mph", caption: "max" },
+      title: "Wind, mph", caption: "max" },
     gust: { name: "Wind gusts", fields: ["gust"], kind: "now", unit: "mph", digits: 0, floor: true,
       breaks: [10, 15, 20, 25, 30, 35, 40, 50, 60, 70, 80, 90, 100], colors: PAL.wind, lut: [0, 200, 0.1],
-      title: "Wind gusts, mph", caption: "max" },  // its note comes from the manifest's gust windows
+      title: "Gusts, mph", caption: "max" },  // its note comes from the manifest's gust windows
     cloud: { name: "Cloud cover", fields: ["cloud"], kind: "now", unit: "%", digits: 0, floor: true,
       breaks: [10, 20, 30, 40, 50, 60, 70, 80, 90], colors: PAL.cloud, lut: [0, 100, 0.1],
-      title: "Cloud cover, % of the sky", caption: "mean" },
+      title: "Clouds, % of the sky", caption: "mean" },
     pwat: { name: "Precipitable water", fields: ["pwat"], kind: "now", unit: "in", digits: 2, floor: false,
       breaks: [0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.25, 1.5], colors: PAL.moist, lut: [0, 4, 0.001],
       title: "Precipitable water, inches", caption: "range" },
     cape: { name: "Instability", fields: ["cape"], kind: "now", unit: "J/kg", digits: 0, floor: true,
       breaks: [100, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 3500, 4000, 5000], colors: PAL.warm,
-      lut: [0, 8000, 1], title: "Instability (CAPE), joules per kilogram", caption: "max",
+      lut: [0, 8000, 1], title: "Instability (CAPE), J/kg", caption: "max",
       none: "no instability in Colorado" },
     // added 2026-12-21: not every model has every one (the model names grey out where it doesn't)
     ptype: { name: "Rain or snow", fields: ["prate", "ptype"], kind: "now", draw: "ptype", unit: "in/hr", digits: 2,
       floor: true, breaks: [0.005, 0.03, 0.1, 0.25], lut: [0, 5, 0.0005], caption: "max",
-      title: "Rain or snow falling at that hour, inches of water an hour", none: "no rain or snow falling in Colorado" },
+      title: "Falling at that hour, inches an hour", none: "no rain or snow falling in Colorado" },
     feels: { name: "Feels like", fields: ["temp", "dewpt", "wind"], derive: "feels", kind: "now", unit: "°F", digits: 0,
       floor: false, breaks: tempBreaks, colors: [...PAL.cold].reverse().concat([PAL.neutral], PAL.warm), lut: [-90, 150, 0.1],
-      title: "Feels like, °F: wind chill when it's cold and windy, heat index when it's hot and humid", caption: "range" },
+      title: "Feels like, °F", caption: "range" },
     tmax: { name: "Highs", fields: ["tmax"], kind: "day", word: "High", unit: "°F", digits: 0, floor: false,
       breaks: tempBreaks, colors: [...PAL.cold].reverse().concat([PAL.neutral], PAL.warm), lut: [-60, 130, 0.1],
-      title: "The day's high, °F", caption: "range" },
+      title: "High, °F", caption: "range" },
     tmin: { name: "Lows", fields: ["tmin"], kind: "day", word: "Low", unit: "°F", digits: 0, floor: false,
       breaks: tempBreaks, colors: [...PAL.cold].reverse().concat([PAL.neutral], PAL.warm), lut: [-60, 130, 0.1],
-      title: "The day's low, °F", caption: "range" },
+      title: "Low, °F", caption: "range" },
     fzl: { name: "Freezing level", fields: ["fzl"], kind: "now", unit: "ft", digits: 0, floor: false,
       breaks: [4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000, 14000], firstLabel: "ground",
       colors: [...PAL.cold].reverse().slice(0, 12), lut: [0, 25000, 1], caption: "range",
-      title: "Freezing level, feet above sea level (above it, it's below freezing)", ground: true }, // 0: at the ground
+      title: "Freezing level, feet", ground: true }, // 0: at the ground
     lcc: { name: "Low clouds", fields: ["lcc"], kind: "now", unit: "%", digits: 0, floor: true,
       breaks: [10, 20, 30, 40, 50, 60, 70, 80, 90], colors: PAL.cloud, lut: [0, 100, 0.1],
       title: "Low clouds, % of the sky", caption: "mean" },
@@ -101,43 +102,43 @@
       title: "High clouds, % of the sky", caption: "mean" },
     vis: { name: "Visibility", fields: ["vis"], kind: "now", unit: "mi", digits: 1, floor: false,
       breaks: [0.25, 0.5, 1, 2, 3, 5, 7, 10], colors: [...PAL.cloud].reverse().slice(0, 8).concat([null]), lut: [0, 100, 0.01],
-      title: "Visibility, miles (clear: 10 or more)", caption: "min", none: "no fog or haze in Colorado" },
+      title: "Visibility, miles", caption: "min", none: "no fog or haze in Colorado" },
     refc: { name: "Radar", fields: ["refc"], kind: "now", unit: "dBZ", digits: 0, floor: true,
       breaks: [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65], colors: PAL.precip.slice(1), lut: [-40, 90, 0.1],
-      title: "Simulated radar: the strongest echo over each spot, dBZ", caption: "max", none: "no radar echoes in Colorado" },
+      title: "Radar, dBZ", caption: "max", none: "no radar echoes in Colorado" },
     pressure: { name: "Pressure", fields: ["precip"], lines: "mslp", kind: "window", unit: "in", digits: 2, floor: true,
       breaks: [0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2], colors: PAL.precip, lut: [0, 4, 0.001],
-      title: "Lines: sea-level pressure every 4 mb · shading: inches of precipitation in 6 hours", caption: "max" },
+      title: "Precipitation in 6 hours, inches<br>Lines: pressure, mb", caption: "max" },
     ltng: { name: "Lightning", fields: ["ltng"], kind: "max6", unit: "flashes", digits: 2, floor: true,
       breaks: [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2], colors: [1, 3, 4, 6, 7, 9, 10, 12].map(i => PAL.warm[i]),
       lut: [0, 60, 0.001], caption: "max", none: "no lightning in Colorado",
-      title: "Lightning, the most in the 6 hours before: flashes per square km in 5 minutes (the model's estimate)" },
+      title: "Lightning, flashes/km² in 5 min" },
     hail: { name: "Hail", fields: ["hail"], kind: "max6", unit: "in", digits: 2, floor: true,
       breaks: [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3], colors: [1, 3, 4, 6, 7, 9, 10, 12].map(i => PAL.cold[i]),
       lut: [0, 10, 0.005], caption: "max", none: "no hail in Colorado",
-      title: "Largest hail in the 6 hours before, inches" },
+      title: "Largest hail, inches" },
     smoke: { name: "Smoke", fields: ["smoke"], kind: "now", unit: "µg/m³", digits: 0, floor: true,
       breaks: [2, 5, 9, 20, 35, 55, 125], colors: PAL.smoke, lut: [0, 3000, 0.1], caption: "max",
-      title: "Smoke near the ground, micrograms per cubic meter", none: "no smoke in Colorado" },
+      title: "Smoke near the ground, µg/m³", none: "no smoke in Colorado" },
     asnow: { name: "Models' own snowfall", fields: ["asnow"], kind: "total", unit: "in", digits: 1, floor: true,
       breaks: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24, 36, 48], colors: PAL.snow, lut: [0, 200, 0.01], caption: "max",
-      title: "Inches of snow, at each model's own snow-to-water ratio", none: "no snow in Colorado" },
+      title: "Snow, model's own ratio, inches", none: "no snow in Colorado" },
     // the GFS ensemble's chances: the share of its runs with at least this much since the run began ({runs}: how many)
     cp01: { name: "Chance of rain or snow", fields: ["cp01"], kind: "chance", unit: "%", digits: 0, floor: true,
       breaks: CHANCE_BREAKS, colors: CHANCE_IDX.map(i => PAL.precip[i]), lut: [0, 100, 0.1], caption: "max",
-      title: "Chance of at least 0.1 inch of rain or melted snow by then: % of the GFS ensemble's {runs} runs",
+      title: "Chance of 0.1 in of rain or snow, %",
       none: "under a 5% chance anywhere in Colorado" },
     cs1: { name: "Chance of 1 inch of snow", fields: ["cs1"], kind: "chance", unit: "%", digits: 0, floor: true,
       breaks: CHANCE_BREAKS, colors: CHANCE_IDX.map(i => PAL.snow[i]), lut: [0, 100, 0.1], caption: "max",
-      title: "Chance of at least 1 inch of snow by then: % of the GFS ensemble's {runs} runs (10 inches of snow per inch of water)",
+      title: "Chance of 1 inch of snow, %",
       none: "under a 5% chance anywhere in Colorado" },
     cs6: { name: "Chance of 6 inches of snow", fields: ["cs6"], kind: "chance", unit: "%", digits: 0, floor: true,
       breaks: CHANCE_BREAKS, colors: CHANCE_IDX.map(i => PAL.snow[i]), lut: [0, 100, 0.1], caption: "max",
-      title: "Chance of at least 6 inches of snow by then: % of the GFS ensemble's {runs} runs (10 inches of snow per inch of water)",
+      title: "Chance of 6 inches of snow, %",
       none: "under a 5% chance anywhere in Colorado" },
     cs12: { name: "Chance of 12 inches of snow", fields: ["cs12"], kind: "chance", unit: "%", digits: 0, floor: true,
       breaks: CHANCE_BREAKS, colors: CHANCE_IDX.map(i => PAL.snow[i]), lut: [0, 100, 0.1], caption: "max",
-      title: "Chance of at least 12 inches of snow by then: % of the GFS ensemble's {runs} runs (10 inches of snow per inch of water)",
+      title: "Chance of 12 inches of snow, %",
       none: "under a 5% chance anywhere in Colorado" },
   };
   // menu entries that hold more than one map: the choice between them shows under the row of maps
@@ -155,7 +156,7 @@
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
-  let M, GEO, BOX;                      // manifest, geography, the area the maps can show (ECMWF's and GFS's box)
+  let M, GEO;                           // manifest, geography
   const GR = {}, ST = {}, KI = {};      // model -> its grid; its steps (hours); time-bar step -> its step, -1 past its end
   const DATA = {};                      // model -> field -> Int16Array [step][row][col], a pending Promise, or "failed"
   const cache = new Map();              // "model|product|step" -> Float32Array (NaN = no data) or null
@@ -384,7 +385,7 @@
   function clampView() {
     view.k = Math.min(MAX_ZOOM, Math.max(1, view.k));
     const s = S(), hw = view.W / 2 / (KX * s), hh = view.H / 2 / s;
-    const { west, east, south, north } = BOX;
+    const { west, east, south, north } = HOME;
     view.cx = east - west < 2 * hw ? (east + west) / 2 : Math.min(east - hw, Math.max(west + hw, view.cx));
     view.cy = north - south < 2 * hh ? (north + south) / 2 : Math.min(north - hh, Math.max(south + hh, view.cy));
   }
@@ -411,20 +412,24 @@
   function size() { // fit the page to the window; true if that changed the maps' size
     const vis = visible();
     if (!vis.length) return false;
-    // Compare and zoom go where there's room: beside the model names over one map (or two stacked on a phone),
-    // beside the map names over two side by side
-    const host = vis.length === 2 && window.matchMedia("(min-width: 761px)").matches ? $(".bar") : $(".head", maps[0].el);
-    if ($("#tools").parentElement !== host) host.append($("#tools"));
-    // The page is one centered column. A map is as tall as the window allows, with the map names above it (about
-    // 160 px) and the time bar and legend below (about 165 px), and 367 px at least. One map is as wide as the
-    // whole-state view at that height, or in a short window wider, so the map names have room for one line: the state
-    // stays the same size, with more of its neighbors on either side. Two maps take the full 1240 px.
-    const tall = Math.max(367, window.innerHeight - 325);
-    const one = Math.round(Math.max(tall * ASPECT, Math.min(NAMES, tall * ASPECT * WIDEST))) + 48;
-    document.documentElement.style.setProperty("--col", `${vis.length === 1 ? Math.min(1240, one) : 1240}px`);
+    const box = $("#maps"), room = box.clientWidth, two = vis.length === 2, tools = $("#tools");
+    const beside = two && window.matchMedia("(min-width: 761px)").matches; // two maps side by side, not stacked
+    // A map is as tall as the window allows, with the title and map names above it (about 125 px) and the legend and
+    // time below (about 130), and 340 px at least. The model names go on a lone map's left, and Compare and zoom on its
+    // right, where that leaves the map as large as setting them above it would (about 45 px more height gone)
+    const wide = (over, room) => Math.min(room, Math.max(340, window.innerHeight - over) * ASPECT, 1240);
+    const above = wide(300, beside ? (room - 40) / 2 : room), flank = two ? 0 : wide(256, room - 2 * SIDE);
+    const side = flank >= above * 0.98;
+    const w = Math.max(200, Math.floor(side ? flank : above));
+    box.classList.toggle("side", side);
+    const host = side ? vis[0].el : $(".head", vis[beside ? 1 : 0].el);
+    if (tools.parentElement !== host) host.append(tools);
     fitNames();
-    const w = Math.max(200, Math.floor(vis[0].frame.clientWidth));
-    const h = Math.round(Math.min(w / ASPECT, Math.max(tall, w / (ASPECT * WIDEST))));
+    const h = Math.round(w / ASPECT);
+    const root = document.documentElement.style;
+    const under = beside ? 2 * w + 40 : w;
+    root.setProperty("--w", `${w}px`); root.setProperty("--under", `${under}px`);
+    $(".under").classList.toggle("tight", under < 720); $(".under").classList.toggle("tiny", under < 600);
     const dpr = Math.min(window.devicePixelRatio || 1, 2), cw = Math.round(w * dpr), ch = Math.round(h * dpr);
     if (w === view.W && h === view.H && maps.every(m => m.ink.width === cw && m.ink.height === ch)) return false;
     for (const m of maps) {
@@ -436,7 +441,44 @@
     return true;
   }
 
-  function drawField(m) {
+  // The terrain, from build_relief.py. ground.jpg is bare ground, for where there's no weather. relief.jpg is the
+  // mountains' light and shadow alone, middle gray where it's flat: blended with "hard-light" it darkens and lightens the
+  // colors under it by the same rule everywhere, faintly enough that each keeps its place on the legend.
+  const terrain = {};                   // "ground" and "relief" once they load; until then the maps draw on flat ground
+  function loadTerrain() {
+    for (const name of ["ground", "relief"]) {
+      const im = new Image();
+      im.onload = () => { terrain[name] = im; if (maps.length) redraw(true); };
+      im.onerror = () => console.warn(`${name}.jpg didn't load; the maps draw without it`);
+      im.src = `${name}.jpg`;
+    }
+  }
+
+  function drawField(m) { // the weather's colors, bare ground where they're clear, and the light and shadow over both
+    paintField(m);
+    const ctx = m.field.getContext("2d"), d = m.field.width / view.W;
+    const at = [X(RELIEF.west) * d, Y(RELIEF.north) * d, RELIEF.lon * KX * S() * d, RELIEF.lat * S() * d];
+    ctx.save(); ctx.imageSmoothingQuality = "high";
+    if (terrain.relief) shadeOver(ctx, m.field, at);
+    ctx.globalCompositeOperation = "destination-over"; ctx.fillStyle = GROUND; // under the weather, the top layer first
+    const plain = alpha => { ctx.globalAlpha = alpha; ctx.fillRect(0, 0, m.field.width, m.field.height); ctx.globalAlpha = 1; };
+    if (terrain.ground) { plain(0.9 * (1 - sharp())); ctx.drawImage(terrain.ground, ...at); } else plain(1);
+    ctx.restore();
+  }
+  const sharp = () => Math.min(1, 2 / view.k); // zoomed in past 2x the terrain pictures only blur, so they fade
+
+  const scrap = document.createElement("canvas");
+  function shadeOver(ctx, field, at) { // relief.jpg over the weather only: cut to where the field has color, then blended
+    if (scrap.width !== field.width || scrap.height !== field.height) { scrap.width = field.width; scrap.height = field.height; }
+    const c = scrap.getContext("2d");
+    c.imageSmoothingQuality = "high";
+    c.globalCompositeOperation = "copy"; c.drawImage(terrain.relief, ...at);
+    c.globalCompositeOperation = "destination-in"; c.drawImage(field, 0, 0);
+    ctx.globalCompositeOperation = "hard-light"; ctx.globalAlpha = RELIEF.strength * sharp();
+    ctx.drawImage(scrap, 0, 0); ctx.globalAlpha = 1;
+  }
+
+  function paintField(m) {
     const p = PRODUCTS[state.product], vals = frame(m.model, state.product, state.k), g = GR[m.model];
     const c = m.field, ctx = c.getContext("2d"), W = c.width, H = c.height, d = W / view.W;
     const img = ctx.createImageData(W, H), px = new Uint32Array(img.data.buffer);
@@ -524,27 +566,49 @@
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.stroke();
   }
 
+  function colorAt(m, x, y) { // the weather's color at a point of the map, as paintField puts it; 0 where it's clear
+    const p = PRODUCTS[state.product], vals = frame(m.model, state.product, state.k), g = GR[m.model];
+    if (!(vals instanceof Float32Array)) return 0;
+    const lon = LON(x), lat = LAT(y), v = sample(vals, g, lon, lat, p.ground);
+    if (v !== v || v === null) return 0;
+    let q = p;
+    if (p.draw === "ptype") q = p.subs[vals.type[Math.round((g.north - lat) / g.dlat) * g.nx + Math.round((lon - g.west) / g.dlon)]];
+    return q ? q.lutArr[Math.max(0, Math.min(p.lutMax, Math.round((v - p.lutLo) * p.lutInv)))] : 0;
+  }
+  const rgb = u => [u & 255, u >> 8 & 255, u >> 16 & 255];
+  const light = u => u ? rgb(u).reduce((s, v, i) => s + [0.2126, 0.7152, 0.0722][i] * ((v / 255 + 0.055) / 1.055) ** 2.4, 0) : 0.84;
+  function nameInk(m, name, x0, x1, y) { // a name's ink and the edge around it: dark on light colors, cream on dark ones
+    const under = [0.04, 0.27, 0.5, 0.73, 0.96].map(f => colorAt(m, x0 + (x1 - x0) * f, y));
+    const mean = under.reduce((s, u) => s + light(u), 0) / under.length;
+    m.cream[name] = mean < (m.cream[name] ? 0.24 : 0.16); // at 0.2 both inks read equally well; a name keeps its ink
+    if (!m.cream[name]) return [INK, "rgba(253,251,246,0.82)"];                    // near that, so it won't flicker in play
+    const deep = under.reduce((a, b) => light(b) < light(a) ? b : a);
+    return ["#fdfbf6", `rgba(${rgb(deep).join()},0.85)`];
+  }
+
   function drawInk(m) {
     const c = m.ink, ctx = c.getContext("2d"), d = c.width / view.W;
     ctx.setTransform(d, 0, 0, d, 0, 0);
     ctx.clearRect(0, 0, view.W, view.H);
 
-    ctx.beginPath(); ctx.rect(0, 0, view.W, view.H); trace(ctx, GEO.state, true);   // veil outside Colorado
-    ctx.fillStyle = "rgba(242,242,238,0.62)"; ctx.fill("evenodd");
-    stroke(ctx, GEO.neighbors, "rgba(15,15,14,0.42)", 0.8);
-    stroke(ctx, GEO.counties, "rgba(15,15,14,0.24)", 0.6);
-    stroke(ctx, GEO.state, INK, 1.5);
+    ctx.beginPath(); ctx.rect(0, 0, view.W, view.H); trace(ctx, GEO.state, true);
+    ctx.fillStyle = PAPER; ctx.fill("evenodd");                                     // only Colorado shows
+    stroke(ctx, GEO.counties, "rgba(255,253,247,0.5)", 0.75);
+    stroke(ctx, GEO.state, "rgba(38,35,30,0.66)", 1.3);
+    if (view.k > 1.001) { ctx.strokeStyle = "rgba(38,35,30,0.66)"; ctx.lineWidth = 1.3; ctx.strokeRect(0.65, 0.65, view.W - 1.3, view.H - 1.3); }
 
     if (XS_MODELS.length && (xsOpen() || drawing)) { // the cross section's line, dashed, its ends lettered: only
                                                         // while the cross section is open or being drawn
       const L = lineNow(), ends = [[L.a, "A"], [L.b, "B"]];
       if (drawing) ends.length = 0;
       if (!drawing) {
-        ctx.save(); ctx.setLineDash([7, 5]); ctx.lineWidth = 1.8; ctx.strokeStyle = INK;
-        ctx.beginPath(); ctx.moveTo(X(L.a[0]), Y(L.a[1])); ctx.lineTo(X(L.b[0]), Y(L.b[1])); ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.setLineDash([7, 5]);
+        ctx.beginPath(); ctx.moveTo(X(L.a[0]), Y(L.a[1])); ctx.lineTo(X(L.b[0]), Y(L.b[1]));
+        ctx.lineWidth = 4.2; ctx.strokeStyle = "rgba(253,251,246,0.8)"; ctx.stroke(); // so it shows on dark colors
+        ctx.lineWidth = 1.8; ctx.strokeStyle = INK; ctx.stroke(); ctx.restore();
       }
       if (drawing && drawing.a) ends.push([drawing.a, "A"]);
-      ctx.font = `700 10px ${MONO}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = `700 10px ${FACE}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const [[lon, lat], letter] of ends) {
         const x = X(lon), y = Y(lat);
         ctx.beginPath(); ctx.arc(x, y, 7.5, 0, 2 * Math.PI);
@@ -553,43 +617,41 @@
       }
     }
 
-    ctx.font = `500 10px ${MONO}`; ctx.fillStyle = "rgba(85,85,78,0.95)";
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px";
-    for (const s of GEO.states) {
-      ctx.save(); ctx.translate(X(s.lon), Y(s.lat)); ctx.rotate((s.rot || 0) * Math.PI / 180);
-      ctx.fillText(s.name, 0, 0); ctx.restore();
-    }
-    if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
-
+    ctx.textBaseline = "middle";
     const s = S(), tier = s < 80 ? 0 : s < 170 ? 1 : 2;
     const shownTowns = (m.note ? [] : GEO.towns).filter(t => {
       if (tier === 0 ? !MAJOR.has(t.name) : t.tier > tier) return false;
       const x = X(t.lon), y = Y(t.lat);
-      return !(x < -40 || x > view.W + 40 || y < -12 || y > view.H + 12);
+      return x > 3 && x < view.W - 3 && y > 3 && y < view.H - 3; // its dot is on the map
     });
-    ctx.font = `600 12px ${DISPLAY}`;
-    const townBoxes = shownTowns.map(t => { // each town's dot and name, as boxes the isobar labels keep clear of
-      const x = X(t.lon), y = Y(t.lat), w = ctx.measureText(t.name).width;
-      const x0 = t.side === "l" ? x - 8 - w : t.side === "r" ? x - 4 : x - w / 2 - 4;
-      const yc = y + (t.side === "a" ? -11 : t.side === "b" ? 11 : 0);
-      return [Math.min(x0, x - 4), yc - 8, Math.max(x0 + w + 12, x + 4), yc + 8];
+    const spots = shownTowns.map(t => { // the main towns bold; a name that would run off the map goes on the other side
+      const x = X(t.lon), y = Y(t.lat), big = MAJOR.has(t.name), font = `${big ? 700 : 500} ${big ? 13.5 : 12}px ${FACE}`;
+      ctx.font = font;
+      const w = ctx.measureText(t.name).width;
+      const side = t.side === "r" && x + 13 + w > view.W ? "l" : t.side === "l" && x - 13 - w < 0 ? "r" : t.side;
+      const tx = side === "l" ? x - 7 : side === "r" ? x + 7 : Math.max(w / 2 + 3, Math.min(view.W - w / 2 - 3, x)); // over or under its dot
+      const ty = y + (side === "a" ? -12 : side === "b" ? 12 : 0), x0 = side === "l" ? tx - w : side === "r" ? tx : tx - w / 2;
+      return { name: t.name, tier: t.tier, x, y, big, font, tx, ty, ink: nameInk(m, t.name, x0, x0 + w, ty), align: side === "l" ? "right" : side === "r" ? "left" : "center",
+        box: [Math.min(x0 - 3, x - 4), ty - 8, Math.max(x0 + w + 3, x + 4), ty + 8] }; // the isobar labels keep clear of it
     });
-    if (PRODUCTS[state.product].lines && !m.note) drawIsobars(ctx, m, townBoxes);
-    ctx.font = `600 12px ${DISPLAY}`;
-    for (const t of shownTowns) { // a map with a note (nothing to show) holds only the note
-      const x = X(t.lon), y = Y(t.lat);
-      ctx.beginPath(); ctx.arc(x, y, 2.7, 0, 2 * Math.PI);
-      ctx.fillStyle = INK; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = PAPER; ctx.stroke();
-      const side = t.side, tx = x + (side === "l" ? -6 : side === "r" ? 6 : 0), ty = y + (side === "a" ? -11 : side === "b" ? 11 : 0);
-      ctx.textAlign = side === "l" ? "right" : side === "r" ? "left" : "center";
-      ctx.lineWidth = 3.2; ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(242,242,238,0.9)"; ctx.strokeText(t.name, tx, ty);
-      ctx.fillStyle = INK; ctx.fillText(t.name, tx, ty);
+    const names = []; // a town whose name would run into a bigger town's (or one already placed) waits for more zoom
+    const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    for (const t of spots.sort((a, b) => b.big - a.big || a.tier - b.tier))
+      if (t.big || names.every(n => !meet(n.box, t.box))) names.push(t);
+    if (PRODUCTS[state.product].lines && !m.note) drawIsobars(ctx, m, names.map(t => t.box));
+    ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+    for (const t of names) { // a map with a note (nothing to show) holds only the note
+      const [ink, edge] = t.ink;
+      ctx.beginPath(); ctx.arc(t.x, t.y, t.big ? 3 : 2.4, 0, 2 * Math.PI);
+      ctx.fillStyle = ink; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = edge; ctx.stroke();
+      ctx.font = t.font; ctx.textAlign = t.align;
+      ctx.lineWidth = 3.4; ctx.strokeStyle = edge; ctx.strokeText(t.name, t.tx, t.ty);
+      ctx.fillStyle = ink; ctx.fillText(t.name, t.tx, t.ty);
     }
 
     if (m.note) { // a map with nothing to show says why, in a box in its middle
       const msg = m.note;
-      ctx.font = `500 13px ${MONO}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = `500 13px ${FACE}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       const w = Math.ceil(ctx.measureText(msg).width) + 24, x0 = Math.round(view.W / 2 - w / 2), y0 = Math.round(view.H / 2 - 16);
       ctx.fillStyle = PAPER; ctx.fillRect(x0, y0, w, 32);
       ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, 31);
@@ -653,13 +715,14 @@
     const levels = isobars(m.model, state.k);
     if (!levels) return;
     ctx.save();
-    ctx.strokeStyle = "rgba(15,15,14,0.78)"; ctx.lineWidth = 1.15; ctx.lineCap = "round";
+    ctx.beginPath(); trace(ctx, GEO.state, true); ctx.clip(); // to the state line
+    ctx.strokeStyle = "rgba(38,35,30,0.78)"; ctx.lineWidth = 1.15; ctx.lineCap = "round";
     ctx.beginPath();
     for (const { segs } of levels) for (const [p, q] of segs) { ctx.moveTo(X(p[0]), Y(p[1])); ctx.lineTo(X(q[0]), Y(q[1])); }
     ctx.stroke();
     // one label per line, on the segment nearest the middle of the view that is clear of town names and of the
     // labels already placed
-    ctx.font = `500 10.5px ${MONO}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = `500 10.5px ${FACE}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const cx = view.W / 2, cy = view.H / 2, placed = [...avoid];
     const clear = (x, y) => placed.every(([a, b, c, d]) => x + 17 < a || x - 17 > c || y + 7 < b || y - 7 > d);
     for (const { L, segs } of levels) {
@@ -673,7 +736,7 @@
       if (!best) continue;
       placed.push([best[0] - 17, best[1] - 7, best[0] + 17, best[1] + 7]);
       const label = String(L);
-      ctx.lineWidth = 3.4; ctx.strokeStyle = "rgba(242,242,238,0.95)"; ctx.strokeText(label, best[0], best[1]);
+      ctx.lineWidth = 3.4; ctx.strokeStyle = "rgba(253,251,246,0.95)"; ctx.strokeText(label, best[0], best[1]);
       ctx.fillStyle = INK; ctx.fillText(label, best[0], best[1]);
     }
     ctx.restore();
@@ -767,16 +830,16 @@
   }
 
   let pending = 0, wantField = false;
-  function redraw(field) {
+  function redraw(field) { // soon, so several changes at once draw once
     wantField = wantField || field;
-    if (pending) return;
-    pending = setTimeout(() => {
-      pending = 0;
-      const f = wantField; wantField = false;
-      if (f) for (const m of visible()) m.note = mapNote(m); // before drawing: the ink draws the note
-      for (const m of visible()) { if (f) drawField(m); drawInk(m); }
-      if (f) { text(); drawXS(); drawUA(); }
-    }, 0);
+    if (!pending) pending = setTimeout(draw, 0);
+  }
+  function draw() { // now: a new size empties the canvases, and waiting would show a blank map for a moment
+    clearTimeout(pending); pending = 0;
+    const f = wantField; wantField = false;
+    if (f) for (const m of visible()) m.note = mapNote(m); // before drawing: the ink draws the note
+    for (const m of visible()) { if (f) drawField(m); drawInk(m); }
+    if (f) { text(); drawXS(); drawUA(); }
   }
 
   // ---- words around the maps -------------------------------------------------------------------------------
@@ -784,13 +847,13 @@
   function text() {
     const p = PRODUCTS[state.product];
     const [when, hr] = whenText().split(" · "); // "hour 240" wraps as one piece on a phone
-    $("#when").innerHTML = `${when}${hr ? ` <span class="hr">· ${hr}</span>` : ""}`;
+    $("#when").innerHTML = `<span>${when.replace(/\s(?=(AM|PM|M[SD]T)\b)/g, "\u00a0")}</span>${hr ? `<span class="hr">${hr}</span>` : ""}`;
     for (const m of maps) {
       if (!m.model) continue;
       const ens = m.model === ENS, lab = $(".ens", m.el); // the ensemble: its name in place of the model names
       $(".tabs", m.el).hidden = ens;
       lab.hidden = !ens;
-      if (ens) lab.textContent = `${M.models[ENS].name} · ${runs()} runs`;
+      if (ens) lab.innerHTML = `<span>${M.models[ENS].name}</span> <span class="n">${runs()} runs</span>`;
       for (const b of $$(".tabs button", m.el)) {
         const mm = b.dataset.v, ok = MODELS.includes(mm) && has(mm, state.product);
         b.setAttribute("aria-pressed", String(mm === m.model));
@@ -825,20 +888,27 @@
     if (location.hash !== hash) history.replaceState(null, "", hash); // not on every pan or zoom redraw
   }
 
-  function legendHTML(p, words) {
+  function legendHTML(p, words, width) { // stepped boxes, with as many of their lower edges numbered as fit in the width
     if (p.draw === "ptype") return ptypeLegend(p);
-    const dense = p.colors.length > 16; // the temperature scales: label the edges that are multiples of 10
-    const bins = p.colors.map((c, i) => {
-      const edge = p.floor ? p.breaks[i] : i === 0 ? null : p.breaks[i - 1];
-      const show = edge !== null && (!dense || edge % 10 === 0);
-      const thin = !dense && i % 2 === 1;
-      const label = i === 0 && p.firstLabel ? p.firstLabel : show ? edge.toLocaleString("en-US").replace("-", "−") : "&nbsp;";
-      const box = c ? `<i style="background:${c}"></i>` : `<i class="clear"></i>`;
-      const cls = `${thin ? " thin" : ""}${i === 0 && p.firstLabel ? " first" : ""}`; // a word there needs the room
-      return `<div class="lg-bin${cls}">${box}<span>${label}</span></div>`;
-    });
+    const n = p.colors.length, dense = n > 16, grow = p.firstLabel ? 2.4 : 1, box = width / (n - 1 + grow); // (see .first)
+    const edges = p.colors.map((c, i) => i === 0 && p.firstLabel ? p.firstLabel : p.floor ? p.breaks[i] : i === 0 ? null : p.breaks[i - 1]);
+    const text = edges.map(e => e === null ? "" : e.toLocaleString("en-US").replace("-", "−"));
+    pen.font = `400 12.5px ${FACE}`;
+    const wide = text.map(t => pen.measureText(t).width), left = i => i === 0 ? 0 : (grow + i - 1) * box - wide[i] / 2;
+    const apart = show => { // whether the numbers shown keep clear of each other
+      let end = -Infinity;
+      return show.every((s, i) => { if (!s) return true; const ok = left(i) >= end + 7; end = left(i) + wide[i]; return ok; });
+    };
+    let show; // every one, every second one, ... counting back from the last; the temperature scales' multiples of 10, 20
+    for (let every = 1; every <= 8; every++) {
+      show = edges.map((e, i) => e !== null && (dense ? e % (10 * every) === 0 : i % every === (n - 1) % every));
+      if (apart(show)) break;
+    }
+    if (!dense && edges[0] !== null && !show[0] && apart(show.map((s, i) => s || i === 0))) show[0] = true;
+    const bins = p.colors.map((c, i) => `<div class="lg-bin${i === 0 && p.firstLabel ? " first" : ""}">`
+      + `${c ? `<i style="background:${c}"></i>` : `<i class="clear"></i>`}<span>${show[i] ? text[i] : "&nbsp;"}</span></div>`);
     const note = words ? `<div class="lg-note">${words}</div>` : "";
-    return `<div class="lg-title">${p.title.replace("{runs}", runs())}</div><div class="lg-row">${bins.join("")}</div>${note}`;
+    return `<div class="lg-title">${p.title}</div><div class="lg-row">${bins.join("")}</div>${note}`;
   }
 
   const pen = document.createElement("canvas").getContext("2d");
@@ -854,18 +924,20 @@
     sel.style.width = `${Math.min(moreMax, moreWidth(opt ? opt.text : "More"))}px`;
   }
 
-  function fitNames() { // the map names on one line: 22 px apart, or closer, or a size smaller. The spacing leaves room
-    const pick = $("#product"), bar = pick.parentElement, tools = $("#tools"); // for the longest name under "More", so
-    const names = $$("#product > button"), n = names.length;                   // it stays put whichever one is picked
-    pick.classList.remove("one", "small"); pick.style.columnGap = ""; moreMax = Infinity;
-    if (window.matchMedia("(min-width: 601px)").matches) { // on a phone they wrap
-      const room = bar.clientWidth - (tools.parentElement === bar ? tools.offsetWidth + 22 : 0);
+  function fitNames() { // the map names on one line, centered as if "More" always read "More": a longer name there runs on
+    const pick = $("#product"), names = $$("#product > button"), n = names.length, room = $(".bar").clientWidth; // to the
+    pick.classList.remove("one", "small"); pick.style.columnGap = pick.style.marginLeft = ""; moreMax = Infinity; // right,
+    if (window.matchMedia("(min-width: 601px)").matches) {                 // so the others stay put. On a phone they wrap
       const free = () => room - names.reduce((s, b) => s + b.getBoundingClientRect().width, 0);
-      const longest = () => Math.max(...[...$("#more").options].map(o => moreWidth(o.text, 650)));
-      if ((free() - longest()) / n < 12) pick.classList.add("small");
-      const gap = Math.max(11, Math.min(22, Math.floor((free() - longest()) / n))), left = Math.floor(free() - gap * n);
-      if (left >= 100) { pick.classList.add("one"); pick.style.columnGap = `${gap}px`; moreMax = left; }
-      else pick.classList.remove("small"); // too narrow for a line: they wrap here too
+      const long = () => Math.max(...[...$("#more").options].map(o => moreWidth(o.text, 700)));
+      if (free() - long() < 12 * n) pick.classList.add("small");
+      const longest = long(), gap = Math.max(12, Math.min(22, Math.floor((free() - longest) / n))), left = free() - gap * n;
+      if (left < 100) pick.classList.remove("small"); // no room for a line: they wrap here too
+      else {
+        const start = Math.max(0, Math.floor(Math.min((left - moreWidth("More", 500)) / 2, left - longest)));
+        pick.classList.add("one"); pick.style.columnGap = `${gap}px`; pick.style.marginLeft = `${start}px`;
+        moreMax = Math.floor(left - start);
+      }
     }
     fitMore();
   }
@@ -877,8 +949,10 @@
     return `<div class="lg-title">${p.title}</div><div class="lg-grid">${rows}${ticks}</div>`;
   }
 
+  const wideLegend = () => Math.min(640, $(".rows").clientWidth); // the folded sections' (see #ua-legend in style.css)
   function legend() {
-    $("#legend").innerHTML = legendHTML(PRODUCTS[state.product], "");
+    const el = $("#legend");
+    el.innerHTML = legendHTML(PRODUCTS[state.product], "", el.clientWidth || 250);
   }
 
   function valueAt(p, model, lon, lat) { // a model's value at a place, in words, as the card and the table give it
@@ -995,7 +1069,10 @@
     $("#hour").max = hi; $("#hour").value = state.k;
     maps.forEach((m, i) => { m.model = SHOWN[i] || null; m.el.hidden = !m.model; });
     $("#maps").classList.toggle("two", SHOWN.length === 2);
-    ensure(state.product); legend(); size(); ticks(); redraw(true);
+    ensure(state.product);
+    const resized = size();
+    legend(); ticks(); redraw(true);
+    if (resized) draw();
   }
 
   const PARTNER = { ecmwf: "gfs", gfs: "ecmwf", hrrr: "rrfs", rrfs: "hrrr" };
@@ -1090,6 +1167,11 @@
     $("#hour").addEventListener("input", e => { play(false); setK(Number(e.target.value)); });
     $("#play").addEventListener("click", () => play(!playing));
     $("#towns").addEventListener("toggle", towns);
+    for (const b of $$(".down button")) b.addEventListener("click", () => {
+      const d = document.getElementById(b.dataset.open);
+      d.open = true;
+      d.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    });
     window.addEventListener("hashchange", () => { // a link to another map on this page
       readHash(); xsGeom = null; play(false); legend(); setModels(state.models);
       if (hashLine && XS_MODELS.length) $("#xs").open = true;
@@ -1114,8 +1196,8 @@
       let drag = null, pinch = null;
       const local = e => { const r = f.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
       const setHover = e => {
-        const [x, y] = local(e);
-        hover = { lon: LON(x), lat: LAT(y), x: e.clientX, y: e.clientY };
+        const [x, y] = local(e), lon = LON(x), lat = LAT(y);
+        hover = inRings(GEO.state, lon, lat) ? { lon, lat, x: e.clientX, y: e.clientY } : null; // only where the map shows
         card(); redraw(false);
       };
       f.addEventListener("wheel", e => {
@@ -1170,9 +1252,18 @@
     }
 
     let rt = 0;
-    const refit = () => { clearTimeout(rt); rt = setTimeout(() => { if (size()) { ticks(); redraw(true); } }, 60); };
+    const refit = () => { clearTimeout(rt); rt = setTimeout(() => { if (size()) { legend(); ticks(); redraw(true); draw(); } }, 60); };
     new ResizeObserver(refit).observe($("#maps"));
-    window.addEventListener("resize", refit); // the map is as tall as the window allows, which #maps alone can't tell
+    let wide = window.innerWidth;
+    window.addEventListener("resize", () => {
+      if (window.innerWidth !== wide) { // a phone turned: an open value card would stay where it was, off the page
+        wide = window.innerWidth;
+        if (hover) { hover = null; card(); redraw(false); }
+        if (xsHover) { xsHover = null; xsCard(); drawXSInk(); }
+        if (uaHover) { uaHover = null; uaCard(); drawUAInk(); }
+      }
+      refit(); // the map is as tall as the window allows, which #maps alone can't tell
+    });
   }
 
   // ---- cross sections ----------------------------------------------------------------------------------------
@@ -1453,13 +1544,13 @@
     }
 
     // level lines and labels
-    ctx.font = `400 ${B.narrow ? 9.5 : 10.5}px ${MONO}`; ctx.textBaseline = "middle"; ctx.textAlign = "right";
+    ctx.font = `400 ${B.narrow ? 9.5 : 10.5}px ${FACE}`; ctx.textBaseline = "middle"; ctx.textAlign = "right";
     for (const p of M.xsect.levels) {
       const y = yOf(p);
-      ctx.strokeStyle = "rgba(15,15,14,0.10)"; ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(38,35,30,0.10)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(B.l, y); ctx.lineTo(B.l + pw, y); ctx.stroke();
       ctx.fillStyle = INK; ctx.fillText(B.narrow ? `${p}` : `${p} mb`, B.l - 6, y - 5.5);
-      ctx.fillStyle = "rgba(85,85,78,0.95)";
+      ctx.fillStyle = "#6f6859";
       const ft = ftAt(p);
       ctx.fillText(B.narrow ? `${Math.round(ft / 1000)}k ft` : `${(Math.round(ft / 100) * 100).toLocaleString("en-US")} ft`, B.l - 6, y + 5.5);
     }
@@ -1485,7 +1576,7 @@
       for (const v of th) if (v === v) { tmin = Math.min(tmin, v); tmax = Math.max(tmax, v); }
       const segs = [];
       for (let lev = Math.ceil(tmin / 4) * 4; lev <= tmax; lev += 4) segs.push(...contour(th, XSN, NR, lev));
-      stroke(segs, "rgba(15,15,14,0.30)", 0.8);
+      stroke(segs, "rgba(38,35,30,0.30)", 0.8);
       stroke(contour(tc, XSN, NR, 0), INK, 1.8);
 
       // the ground
@@ -1503,24 +1594,24 @@
         M.xsect.levels.forEach((p, k) => { if (p < c.ps - 15 && c.u[k] === c.u[k]) barb(ctx, xOf(s), yOf(p), c.u[k], c.v[k], L); });
       }
     } else {
-      ctx.fillStyle = "rgba(85,85,78,0.95)"; ctx.font = `500 13px ${MONO}`; ctx.textAlign = "center";
+      ctx.fillStyle = "#6f6859"; ctx.font = `500 13px ${FACE}`; ctx.textAlign = "center";
       ctx.fillText(xsCaption(P, st, inRange), B.l + pw / 2, B.t + ph / 2);
     }
 
     // frame, distance axis, towns, A and B
-    ctx.strokeStyle = "rgba(15,15,14,0.55)"; ctx.lineWidth = 1; ctx.strokeRect(B.l, B.t, pw, ph);
+    ctx.strokeStyle = "rgba(38,35,30,0.55)"; ctx.lineWidth = 1; ctx.strokeRect(B.l, B.t, pw, ph);
     const miles = xsGeom.total * MI, every = miles > 400 ? 100 : miles > 160 ? 50 : 25;
-    ctx.font = `400 ${B.narrow ? 9.5 : 10.5}px ${MONO}`; ctx.textBaseline = "top"; ctx.fillStyle = "rgba(85,85,78,0.95)";
+    ctx.font = `400 ${B.narrow ? 9.5 : 10.5}px ${FACE}`; ctx.textBaseline = "top"; ctx.fillStyle = "#6f6859";
     for (let m = 0; m <= miles; m += every) {
       let s = 0;
       while (s < XSN - 1 && xsGeom.d[s + 1] * MI < m) s++;
       const f = s < XSN - 1 ? (m / MI - xsGeom.d[s]) / (xsGeom.d[s + 1] - xsGeom.d[s] || 1) : 0, x = xOf(s + f);
-      ctx.strokeStyle = "rgba(15,15,14,0.55)"; ctx.beginPath(); ctx.moveTo(x, B.t + ph); ctx.lineTo(x, B.t + ph + 4); ctx.stroke();
+      ctx.strokeStyle = "rgba(38,35,30,0.55)"; ctx.beginPath(); ctx.moveTo(x, B.t + ph); ctx.lineTo(x, B.t + ph + 4); ctx.stroke();
       ctx.textAlign = m === 0 ? "left" : "center";
       if (m > 0 && x > B.l + pw - 24) continue;
       ctx.fillText(m === 0 ? "0 mi" : `${m}`, x, B.t + ph + 22);
     }
-    ctx.font = `600 ${B.narrow ? 10.5 : 11.5}px ${DISPLAY}`; ctx.fillStyle = INK;
+    ctx.font = `600 ${B.narrow ? 10.5 : 11.5}px ${FACE}`; ctx.fillStyle = INK;
     let right = -Infinity;
     for (const t of xsGeom.towns) {
       if (B.narrow && t.tier > 1) continue;
@@ -1529,8 +1620,8 @@
       ctx.textAlign = "center"; ctx.fillText(t.name, x, B.t + ph + 6);
       right = x + w / 2;
     }
-    ctx.font = `700 12px ${MONO}`; ctx.textBaseline = "top"; ctx.lineWidth = 3; ctx.lineJoin = "round";
-    ctx.strokeStyle = "rgba(242,242,238,0.9)"; ctx.fillStyle = INK;
+    ctx.font = `700 12px ${FACE}`; ctx.textBaseline = "top"; ctx.lineWidth = 3; ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(253,251,246,0.9)"; ctx.fillStyle = INK;
     for (const [letter, x, align] of [["A", B.l + 5, "left"], ["B", B.l + pw - 5, "right"]]) {
       ctx.textAlign = align; ctx.strokeText(letter, x, B.t + 4); ctx.fillText(letter, x, B.t + 4);
     }
@@ -1586,9 +1677,9 @@
     if (xsGeom) $("#xs-name").textContent = `${L.name} · ${Math.round(xsGeom.total * MI)} mi`;
     const hint = $("#draw-hint");
     hint.hidden = !drawing;
-    if (drawing) hint.textContent = drawing.a ? "Now click where the line ends." : "Drawing a cross section: click where the line starts, on either map.";
+    if (drawing) hint.textContent = drawing.a ? "Now click where the line ends." : `Drawing a cross section: click where the line starts${visible().length === 2 ? ", on either map" : ""}.`;
     const V = XS_VARS[state.xsVar];
-    $("#xs-legend").innerHTML = legendHTML(V, `${V.note ? `${V.note} ` : ""}Barbs show wind in knots (half line 5, line 10, flag 50), north up as on a map. Thin lines: potential temperature every 4 K. Dark: the model's ground.`);
+    $("#xs-legend").innerHTML = legendHTML(V, `${V.note ? `${V.note} ` : ""}Barbs show wind in knots (half line 5, line 10, flag 50), north up as on a map. Thin lines: potential temperature every 4 K. Dark: the model's ground.`, wideLegend());
   }
 
   const xsOpen = () => $("#xs").open;
@@ -1832,25 +1923,26 @@
         for (const r of runs) for (let i = 0; i < r.length; i += 2) { const [x, y] = uaPx(r[i], r[i + 1]); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
         ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
       };
-      lines(geo.states, "rgba(15,15,14,0.24)", 0.6);
-      lines(geo.borders, "rgba(15,15,14,0.5)", 0.9);
-      lines(geo.coast, "rgba(15,15,14,0.6)", 0.9);
+      lines(geo.states, "rgba(38,35,30,0.24)", 0.6);
+      lines(geo.borders, "rgba(38,35,30,0.5)", 0.9);
+      lines(geo.coast, "rgba(38,35,30,0.6)", 0.9);
       lines(geo.colorado, INK, 1.5);
     }
-    ctx.font = `600 12px ${DISPLAY}`;
+    ctx.font = `600 12px ${FACE}`;
     const cities = note || !geo ? [] : geo.cities.filter(t => W >= 560 || t.tier === 0).map(t => {
-      const [x, y] = uaPx(t.xy[0], t.xy[1]), w = ctx.measureText(t.name).width, left = x + 8 + w > W - 4;
+      const [x, y] = uaPx(t.xy[0], t.xy[1]), w = ctx.measureText(t.name).width;
+      const left = t.side === "l" ? x - 8 - w > 4 : x + 8 + w > W - 4; // its own side, if there's room
       return { ...t, x, y, left, box: left ? [x - 8 - w - 4, y - 8, x + 4, y + 8] : [x - 4, y - 8, x + 8 + w + 4, y + 8] };
     }).filter(t => t.x > 4 && t.x < W - 4 && t.y > 8 && t.y < H - 8);
     if (!note) {
       const levels = heights(model, ku);
-      ctx.strokeStyle = "rgba(15,15,14,0.8)"; ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "rgba(38,35,30,0.8)"; ctx.lineWidth = 1.2;
       ctx.beginPath();
       for (const { segs } of levels) for (const [p, q] of segs) { const a = uaPx(p[0], p[1]), b = uaPx(q[0], q[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
       ctx.stroke();
       // labels in tens of meters (564 is 5,640 m), on each line about a third and two thirds of the way across, clear of
       // the cities and of each other
-      ctx.font = `500 10.5px ${MONO}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = `500 10.5px ${FACE}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       const placed = cities.map(t => t.box);
       const clear = (x, y) => placed.every(([a, b, cc, d]) => x + 14 < a || x - 14 > cc || y + 7 < b || y - 7 > d);
       for (const { L, segs } of levels) {
@@ -1865,22 +1957,22 @@
           if (!best) continue;
           placed.push([best[0] - 14, best[1] - 7, best[0] + 14, best[1] + 7]);
           const label = String(Math.round(L / 10));
-          ctx.lineWidth = 3.4; ctx.strokeStyle = "rgba(242,242,238,0.95)"; ctx.strokeText(label, best[0], best[1]);
+          ctx.lineWidth = 3.4; ctx.strokeStyle = "rgba(253,251,246,0.95)"; ctx.strokeText(label, best[0], best[1]);
           ctx.fillStyle = INK; ctx.fillText(label, best[0], best[1]);
         }
       }
     }
-    ctx.font = `600 12px ${DISPLAY}`; ctx.textBaseline = "middle";
+    ctx.font = `600 12px ${FACE}`; ctx.textBaseline = "middle";
     for (const t of cities) {
       ctx.beginPath(); ctx.arc(t.x, t.y, 2.7, 0, 2 * Math.PI);
       ctx.fillStyle = INK; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = PAPER; ctx.stroke();
       const tx = t.left ? t.x - 6 : t.x + 6;
       ctx.textAlign = t.left ? "right" : "left";
-      ctx.lineWidth = 3.2; ctx.strokeStyle = "rgba(242,242,238,0.9)"; ctx.strokeText(t.name, tx, t.y);
+      ctx.lineWidth = 3.2; ctx.strokeStyle = "rgba(253,251,246,0.9)"; ctx.strokeText(t.name, tx, t.y);
       ctx.fillStyle = INK; ctx.fillText(t.name, tx, t.y);
     }
     if (note) { // nothing to show: say why, in a box in the middle
-      ctx.font = `500 13px ${MONO}`; ctx.textAlign = "center";
+      ctx.font = `500 13px ${FACE}`; ctx.textAlign = "center";
       const w = Math.ceil(ctx.measureText(note).width) + 24, x0 = Math.round(W / 2 - w / 2), y0 = Math.round(H / 2 - 16);
       ctx.fillStyle = PAPER; ctx.fillRect(x0, y0, w, 32);
       ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, 31);
@@ -1926,6 +2018,7 @@
     }
     $("#ua-when").textContent = `${tFull.format(validTime(state.k))} · hour ${M.steps[state.k]}`;
     const resized = sizeUA();
+    if (resized) $("#ua-legend").innerHTML = legendHTML(UA_WIND, "", wideLegend()); // as many numbers as fit
     const key = [model, ku, st, uaSize.w, uaSize.dpr].join("|");
     if (!force && !resized && (!uaSeen || key === uaDrawn)) return;
     uaDrawn = key;
@@ -1938,7 +2031,6 @@
 
   function wireUA() {
     buildLut(UA_WIND);
-    $("#ua-legend").innerHTML = legendHTML(UA_WIND, "");
     for (const b of $$("#ua-model button")) b.addEventListener("click", () => { uaModel = b.dataset.v; drawUA(true); });
     const f = $("#ua-frame");
     const move = e => {
@@ -1975,7 +2067,6 @@
       return;
     }
     const G = M.grid; // ECMWF's and GFS's; a manifest from before HRRR and RRFS gives only this one
-    BOX = { west: G.west, north: G.north, east: G.west + (G.nx - 1) * G.res, south: G.north - (G.ny - 1) * G.res };
     MODELS = ORDER.filter(m => M.models[m] && M.models[m].files);
     for (const m of MODELS) {
       GR[m] = M.models[m].grid || { west: G.west, north: G.north, dlon: G.res, dlat: G.res, nx: G.nx, ny: G.ny };
@@ -1996,7 +2087,7 @@
     const allGone = v => (GROUPS[v] ? GROUPS[v].items.map(i => i[0]) : [v]).every(q => unavailable.has(q));
     for (const b of $$("#product button")) if (allGone(b.dataset.v)) { b.disabled = true; b.title = "No model has this map this run"; }
     for (const o of $("#more").options) if (o.value && allGone(o.value)) o.disabled = true;
-    maps = $$(".map").map(el => ({ el, model: null, frame: $(".frame", el), field: $("canvas.field", el), ink: $("canvas.ink", el) }));
+    maps = $$(".map").map(el => ({ el, model: null, frame: $(".frame", el), field: $("canvas.field", el), ink: $("canvas.ink", el), cream: {} }));
     const absent = m => (M.absent || {})[m] && M.absent[m] !== "not out yet" ? "is left out of this run" : "isn't out for this run yet";
     for (const b of $$(".map .tabs button")) {
       const m = b.dataset.v, on = MODELS.includes(m);
@@ -2020,7 +2111,8 @@
     setModels(state.models);
     if (hashLine && XS_MODELS.length) $("#xs").open = true;
     if (hashUpper && uaModels().length) $("#ua").open = true;
-    if (document.fonts) document.fonts.ready.then(() => { fitNames(); redraw(false); }); // the words' real widths
+    for (const b of $$(".down button")) b.hidden = document.getElementById(b.dataset.open).hidden;
+    loadTerrain();
   }
 
   init();
